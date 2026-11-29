@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
-  EyeOff,
   Keyboard,
   Loader2,
   Mic,
@@ -11,13 +10,13 @@ import {
   RefreshCw,
   Square,
   Volume2,
-  X,
 } from "lucide-react";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { Select, Textarea } from "../ui/FormFields";
 import { ApiClientError, transcribeAudio, type TranscriptionResponse } from "../../lib/api";
+import { DoubtWorkbench } from "../doubt/DoubtWorkbench";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -51,6 +50,10 @@ export interface LocalDraftPreview {
   languageLabel: string;
   text: string;
   anonymous: boolean;
+  title?: string;
+  structuredQuestion?: string;
+  topic?: string;
+  subtopic?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -371,22 +374,6 @@ export function VoiceCaptureShell({
     }
   };
 
-  const saveAsDraft = () => {
-    const text =
-      mode === "text" ? textInput.trim() : editedTranscript.trim();
-    if (!text) {
-      onNotify("Nothing to save", "Enter or record a doubt first.", "warning");
-      return;
-    }
-    const langLabel =
-      LANGUAGE_OPTIONS.find((l) => l.value === language)?.label ?? language;
-    onSaveLocalDraft({ subject: selectedSubject, languageLabel: langLabel, text, anonymous });
-    onNotify(
-      "Draft saved",
-      "Your doubt has been saved locally. Submit it from My Doubts.",
-      "success"
-    );
-  };
 
   const formatTime = (secs: number) => {
     const m = Math.floor(secs / 60)
@@ -719,62 +706,41 @@ export function VoiceCaptureShell({
         </Card>
       )}
 
-      {/* ---- Submission controls (shared) ---- */}
+      {/* ---- Stage 5: AI Doubt Understanding & Clarification Workbench ---- */}
       {((mode === "voice" && phase === "done" && editedTranscript.trim()) ||
         (mode === "text" && textInput.trim())) && (
-        <Card>
-          <div className="space-y-3">
-            <div className="flex items-center gap-2">
-              <input
-                id="anonymous-toggle"
-                type="checkbox"
-                checked={anonymous}
-                onChange={(e) => setAnonymous(e.target.checked)}
-                className="h-4 w-4 rounded border-border accent-brand"
-              />
-              <label
-                htmlFor="anonymous-toggle"
-                className="flex items-center gap-1.5 text-sm text-ink"
-              >
-                <EyeOff className="h-4 w-4 text-ink-muted" />
-                Submit anonymously
-                <span className="text-xs text-ink-muted">
-                  (your name is hidden from the teacher)
-                </span>
-              </label>
-            </div>
-
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                variant="primary"
-                onClick={saveAsDraft}
-              >
-                Save Draft
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  if (mode === "text") {
-                    setTextInput("");
-                  } else {
-                    retryRecording();
-                  }
-                }}
-                leftIcon={<X className="h-4 w-4" />}
-              >
-                Clear
-              </Button>
-            </div>
-
-            <p className="text-xs text-ink-soft">
-              Saving as a draft stores it locally. Full submission to your
-              teacher activates in Stage 6.
-            </p>
-          </div>
-        </Card>
+        <DoubtWorkbench
+          rawText={mode === "text" ? textInput.trim() : editedTranscript.trim()}
+          languageHint={language}
+          initialSubject={selectedSubject}
+          isAnonymous={anonymous}
+          onAnonymousChange={setAnonymous}
+          onConfirmReady={(readyDoubt) => {
+            onSaveLocalDraft({
+              subject: readyDoubt.subject || selectedSubject,
+              languageLabel: readyDoubt.detected_language,
+              text: readyDoubt.structured_question,
+              anonymous: readyDoubt.is_anonymous,
+              title: readyDoubt.structured_title,
+              structuredQuestion: readyDoubt.structured_question,
+              topic: readyDoubt.topic || undefined,
+              subtopic: readyDoubt.subtopic || undefined,
+            });
+            onNotify(
+              "Doubt Confirmed & Saved",
+              "Your teacher-ready question is confirmed. In Stage 6, you can submit it directly to your classroom.",
+              "success"
+            );
+          }}
+          onNotify={onNotify}
+          onReset={() => {
+            if (mode === "text") {
+              setTextInput("");
+            } else {
+              retryRecording();
+            }
+          }}
+        />
       )}
     </div>
   );

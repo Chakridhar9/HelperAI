@@ -55,6 +55,9 @@ class Settings(BaseSettings):
 
     # Optional LLM providers (Stage 5 benchmark candidates — provisional)
     gemini_api_key: str = Field(default="")
+    gemini_model: str = Field(default="gemini-1.5-flash")
+    groq_model: str = Field(default="llama-3.3-70b-versatile")
+    doubt_ai_provider: str = Field(default="auto")
 
     # Optional Email (SMTP)
     smtp_host: str = Field(default="")

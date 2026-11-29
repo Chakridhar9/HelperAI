@@ -301,3 +301,151 @@ export async function transcribeAudio(
 export function fetchSTTStatus(): Promise<STTStatusResponse> {
   return apiRequest<STTStatusResponse>("/voice/stt-status");
 }
+
+// ---------------------------------------------------------------------------
+// Stage 5: AI Doubt Understanding & Clarification API
+// ---------------------------------------------------------------------------
+
+export interface DoubtAnalysis {
+  original_text: string;
+  detected_language: string;
+  subject: string | null;
+  topic: string | null;
+  subtopic: string | null;
+  context: string | null;
+  student_intent: string;
+  missing_information: string[];
+  confidence_score: number;
+  needs_clarification: boolean;
+  clarification_question: string | null;
+  suggested_clarification_options: string[];
+  structured_title: string;
+  structured_question: string;
+  context_notes: string | null;
+  ai_enhanced: boolean;
+  provider: string;
+  latency_ms: number;
+  warnings: string[];
+}
+
+export interface DoubtAnalysisResponse {
+  ok: boolean;
+  analysis: DoubtAnalysis;
+  fallback_used: boolean;
+  primary_provider: string;
+  attempts: Array<{
+    provider: string;
+    success: boolean;
+    latency_ms: number;
+    error: string | null;
+  }>;
+  ai_enhanced: boolean;
+}
+
+export interface ConceptExplanation {
+  topic: string;
+  explanation: string;
+  key_points: string[];
+  example: string | null;
+  analogy: string | null;
+  provider: string;
+  latency_ms: number;
+}
+
+export interface ConceptExplanationResponse {
+  ok: boolean;
+  explanation: ConceptExplanation;
+  fallback_used: boolean;
+  attempts: Array<{
+    provider: string;
+    success: boolean;
+    latency_ms: number;
+    error: string | null;
+  }>;
+}
+
+export interface TeacherReadyDoubt {
+  original_text: string;
+  structured_title: string;
+  structured_question: string;
+  subject: string | null;
+  topic: string | null;
+  subtopic: string | null;
+  context_notes: string | null;
+  detected_language: string;
+  confirmed_by_student: boolean;
+  is_anonymous: boolean;
+}
+
+export interface TeacherReadyPreviewResponse {
+  ok: boolean;
+  doubt: TeacherReadyDoubt;
+  ready_for_submission: boolean;
+}
+
+export interface LLMStatusResponse {
+  providers: Record<string, { configured: boolean; status: string }>;
+  any_external_configured: boolean;
+  fallback_available: boolean;
+  active_primary: string;
+}
+
+export function analyzeDoubt(
+  text: string,
+  languageHint: string = "auto",
+  contextHistory?: Array<{ role: string; content: string }>
+): Promise<DoubtAnalysisResponse> {
+  return apiRequest<DoubtAnalysisResponse>("/doubt/analyze", {
+    method: "POST",
+    body: JSON.stringify({
+      text,
+      language_hint: languageHint,
+      context_history: contextHistory,
+    }),
+  });
+}
+
+export function clarifyDoubt(
+  originalText: string,
+  clarificationQuestion: string,
+  studentAnswer: string,
+  previousAnalysis?: DoubtAnalysis | Record<string, unknown>
+): Promise<DoubtAnalysisResponse> {
+  return apiRequest<DoubtAnalysisResponse>("/doubt/clarify", {
+    method: "POST",
+    body: JSON.stringify({
+      original_text: originalText,
+      clarification_question: clarificationQuestion,
+      student_answer: studentAnswer,
+      previous_analysis: previousAnalysis,
+    }),
+  });
+}
+
+export function explainConcept(
+  topic: string,
+  context?: string,
+  language: string = "en"
+): Promise<ConceptExplanationResponse> {
+  return apiRequest<ConceptExplanationResponse>("/doubt/explain", {
+    method: "POST",
+    body: JSON.stringify({
+      topic,
+      context,
+      language,
+    }),
+  });
+}
+
+export function previewTeacherReady(
+  data: TeacherReadyDoubt
+): Promise<TeacherReadyPreviewResponse> {
+  return apiRequest<TeacherReadyPreviewResponse>("/doubt/preview", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export function fetchLLMStatus(): Promise<LLMStatusResponse> {
+  return apiRequest<LLMStatusResponse>("/doubt/status");
+}

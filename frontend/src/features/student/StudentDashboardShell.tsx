@@ -140,21 +140,21 @@ export function StudentDashboardShell({
       id: `local-${Date.now()}`,
       classroomId: activeClassroom.id,
       subject: draft.subject,
-      topic: null,
+      topic: draft.topic || null,
       originalTranscript: draft.text,
-      languageLabel: `${draft.languageLabel} • Local Draft`,
+      languageLabel: `${draft.languageLabel} • Teacher-Ready Draft`,
       translation: null,
-      structuredQuestion: draft.text,
+      structuredQuestion: draft.structuredQuestion || draft.text,
       anonymous: draft.anonymous,
       studentDisplayName: draft.anonymous ? "Anonymous Student" : "You (Local Preview)",
       priority: "Normal",
       status: "Draft",
-      createdAtLabel: "Just now (not persisted)",
+      createdAtLabel: "Just now (Teacher-Ready)",
     };
     setLocalDrafts((prev) => [item, ...prev]);
     onNotify(
-      "Local preview draft saved",
-      "Added to your Stage 2 session list. Database submission activates in Stage 6.",
+      "Teacher-ready draft saved",
+      "Added to your doubts. Ready for classroom submission in Stage 6.",
       "success"
     );
   };
