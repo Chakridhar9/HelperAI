@@ -1,45 +1,70 @@
 import { useEffect, useState } from "react";
+import { CheckCircle2, RefreshCw, Server } from "lucide-react";
 import {
-  AlertTriangle,
-  CheckCircle2,
-  Mic,
-  Moon,
-  RefreshCw,
-  Shield,
-  Sun,
-  Users,
-} from "lucide-react";
+  AppShell,
+  type StudentNavTab,
+  type TeacherNavTab,
+  type WorkspaceRole,
+} from "./components/layout/AppShell";
 import { Badge } from "./components/ui/Badge";
-import { Card } from "./components/ui/Card";
+import { Button } from "./components/ui/Button";
+import { Modal } from "./components/ui/Modal";
 import { PrivacyModal } from "./components/ui/PrivacyModal";
+import { ErrorState } from "./components/ui/States";
+import {
+  ToastViewport,
+  type ToastItem,
+  type ToastTone,
+} from "./components/ui/Toast";
+import { StudentDashboardShell } from "./features/student/StudentDashboardShell";
+import { TeacherDashboardShell } from "./features/teacher/TeacherDashboardShell";
 import { fetchHealth, type HealthResponse } from "./lib/api";
 
 export function App() {
   const [darkMode, setDarkMode] = useState(false);
+  const [role, setRole] = useState<WorkspaceRole>("student");
+  const [studentTab, setStudentTab] = useState<StudentNavTab>("ask");
+  const [teacherTab, setTeacherTab] = useState<TeacherNavTab>("queue");
+
   const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [healthLoading, setHealthLoading] = useState(true);
+  const [healthError, setHealthError] = useState<string | null>(null);
+
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [statusModalOpen, setStatusModalOpen] = useState(false);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", darkMode);
   }, [darkMode]);
 
+  const notify = (
+    title: string,
+    description?: string,
+    tone: ToastTone = "info"
+  ) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((prev) => [...prev.slice(-3), { id, title, description, tone }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4200);
+  };
+
   const loadHealth = async () => {
-    setLoading(true);
-    setError(null);
+    setHealthLoading(true);
+    setHealthError(null);
     try {
       const data = await fetchHealth();
       setHealth(data);
     } catch (err) {
       setHealth(null);
-      setError(
+      setHealthError(
         err instanceof Error
           ? err.message
-          : "Failed to connect to the HelperAI backend."
+          : "Unable to connect to HelperAI backend."
       );
     } finally {
-      setLoading(false);
+      setHealthLoading(false);
     }
   };
 
@@ -47,182 +72,45 @@ export function App() {
     void loadHealth();
   }, []);
 
-  const configuredProviders = (group: Record<string, string> | undefined) =>
-    group
-      ? Object.entries(group).filter(([, state]) => state === "configured")
-      : [];
-
-  const sttConfigured = configuredProviders(health?.providers.stt);
-  const llmConfigured = configuredProviders(health?.providers.llm);
-
   return (
-    <div className="min-h-screen bg-canvas text-ink transition-colors">
-      <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3.5 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand text-white shadow-sm">
-              <Mic className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-base font-bold tracking-tight">HelperAI</span>
-                <Badge tone="brand">Stage 1 Foundation</Badge>
-              </div>
-              <p className="text-xs text-ink-muted">
-                Ask without fear. Learn without limits.
-              </p>
-            </div>
+    <>
+      <AppShell
+        role={role}
+        onRoleChange={setRole}
+        studentTab={studentTab}
+        onStudentTabChange={setStudentTab}
+        teacherTab={teacherTab}
+        onTeacherTabChange={setTeacherTab}
+        darkMode={darkMode}
+        onToggleDarkMode={() => setDarkMode((prev) => !prev)}
+        health={health}
+        healthError={healthError}
+        onOpenPrivacy={() => setPrivacyOpen(true)}
+        onOpenSystemStatus={() => setStatusModalOpen(true)}
+      >
+        {healthError && (
+          <div className="mb-5">
+            <ErrorState
+              title="Backend API offline"
+              message={`${healthError} UI shells remain inspectable in Demo Preview mode, and real backend operations will fail until port 8000 is reachable.`}
+              onRetry={loadHealth}
+            />
           </div>
+        )}
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setPrivacyOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-ink-muted hover:bg-subtle hover:text-ink"
-            >
-              <Shield className="h-4 w-4" />
-              <span className="hidden sm:inline">Privacy</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setDarkMode((prev) => !prev)}
-              aria-label="Toggle color theme"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-surface text-ink-muted hover:bg-subtle hover:text-ink"
-            >
-              {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
-        <section className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="neutral">Voice-first Classroom Doubt Assistant</Badge>
-            {health?.demo_mode_enabled && (
-              <Badge tone="brand">Demo / Keyless Startup Ready</Badge>
-            )}
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-            Turn spoken classroom doubts into clear, teacher-ready questions.
-          </h1>
-          <p className="max-w-2xl text-sm leading-relaxed text-ink-muted sm:text-base">
-            HelperAI gives students a private space to speak naturally, clarify meaning
-            step by step, review translations, and submit with confidence—while keeping
-            teachers in full control of classroom answers.
-          </p>
-        </section>
-
-        <div className="grid gap-5 md:grid-cols-2">
-          <Card>
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2 className="text-base font-semibold">Backend System Status</h2>
-                <p className="mt-1 text-xs text-ink-muted">
-                  Live check from <code className="font-mono">/api/v1/health</code>
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={loadHealth}
-                disabled={loading}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-1.5 text-xs font-medium text-ink-muted hover:bg-subtle hover:text-ink disabled:opacity-50"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-                Refresh
-              </button>
-            </div>
-
-            {loading && (
-              <div className="mt-5 rounded-xl border border-border bg-subtle/60 p-4 text-sm text-ink-muted">
-                Checking backend and database connectivity...
-              </div>
-            )}
-
-            {!loading && error && (
-              <div className="mt-5 rounded-xl border border-red-500/30 bg-red-500/10 p-4">
-                <div className="flex items-start gap-2.5">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-status-danger" />
-                  <div className="space-y-1 text-sm">
-                    <p className="font-semibold text-status-danger">
-                      Backend connection failed
-                    </p>
-                    <p className="text-xs text-ink-muted">{error}</p>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {!loading && health && (
-              <div className="mt-5 space-y-3 text-sm">
-                <div className="flex items-center justify-between rounded-xl bg-subtle/70 px-3.5 py-2.5">
-                  <span className="text-ink-muted">API & Database</span>
-                  <Badge tone={health.ok ? "success" : "danger"}>
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    {health.status} ({health.database.dialect})
-                  </Badge>
-                </div>
-
-                <div className="flex items-center justify-between rounded-xl bg-subtle/70 px-3.5 py-2.5">
-                  <span className="text-ink-muted">Speech-to-Text Providers</span>
-                  <Badge tone={sttConfigured.length > 0 ? "success" : "warning"}>
-                    {sttConfigured.length > 0
-                      ? `${sttConfigured.map(([k]) => k).join(", ")} configured`
-                      : "Unconfigured (Text fallback ready)"}
-                  </Badge>
-                </div>
-
-                <div className="flex items-center justify-between rounded-xl bg-subtle/70 px-3.5 py-2.5">
-                  <span className="text-ink-muted">AI Reasoning Providers</span>
-                  <Badge tone={llmConfigured.length > 0 ? "success" : "warning"}>
-                    {llmConfigured.length > 0
-                      ? `${llmConfigured.map(([k]) => k).join(", ")} configured`
-                      : "Unconfigured (Deterministic fallback)"}
-                  </Badge>
-                </div>
-
-                <div className="flex items-center justify-between rounded-xl bg-subtle/70 px-3.5 py-2.5">
-                  <span className="text-ink-muted">Environment</span>
-                  <span className="font-mono text-xs text-ink">{health.environment}</span>
-                </div>
-              </div>
-            )}
-          </Card>
-
-          <Card>
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-soft text-brand">
-                <Users className="h-5 w-5" />
-              </div>
-              <div>
-                <h2 className="text-base font-semibold">Validated Build Progression</h2>
-                <p className="text-xs text-ink-muted">
-                  Features unlock only after empirical verification
-                </p>
-              </div>
-            </div>
-
-            <ul className="mt-5 space-y-2.5 text-sm">
-              <li className="flex items-center justify-between rounded-xl border border-border px-3.5 py-2.5">
-                <span>1. Core API, DB Migrations & Design System</span>
-                <Badge tone="success">Active</Badge>
-              </li>
-              <li className="flex items-center justify-between rounded-xl border border-border px-3.5 py-2.5">
-                <span>2. Auth, Demo Accounts & Classrooms</span>
-                <Badge tone="neutral">Stage 3</Badge>
-              </li>
-              <li className="flex items-center justify-between rounded-xl border border-border px-3.5 py-2.5">
-                <span>3. Voice Capture & Telugu/English Benchmarks</span>
-                <Badge tone="warning">Pending Stage 4</Badge>
-              </li>
-              <li className="flex items-center justify-between rounded-xl border border-border px-3.5 py-2.5">
-                <span>4. AI Clarification, Teacher Board & Follow-ups</span>
-                <Badge tone="neutral">Stages 5–8</Badge>
-              </li>
-            </ul>
-          </Card>
-        </div>
-      </main>
+        {role === "student" ? (
+          <StudentDashboardShell
+            activeTab={studentTab}
+            onTabChange={setStudentTab}
+            onNotify={notify}
+          />
+        ) : (
+          <TeacherDashboardShell
+            activeTab={teacherTab}
+            onNotify={notify}
+          />
+        )}
+      </AppShell>
 
       <PrivacyModal
         open={privacyOpen}
@@ -232,7 +120,74 @@ export function App() {
         }
         onClose={() => setPrivacyOpen(false)}
       />
-    </div>
+
+      <Modal
+        open={statusModalOpen}
+        onClose={() => setStatusModalOpen(false)}
+        title="Backend & Provider Runtime Status"
+        subtitle="Live response from GET /api/v1/health"
+        icon={<Server className="h-5 w-5" />}
+        footer={
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              onClick={loadHealth}
+              loading={healthLoading}
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => setStatusModalOpen(false)}
+            >
+              Close
+            </Button>
+          </div>
+        }
+      >
+        {healthError ? (
+          <ErrorState message={healthError} onRetry={loadHealth} />
+        ) : health ? (
+          <div className="space-y-2.5 text-xs sm:text-sm">
+            <div className="flex items-center justify-between rounded-xl bg-subtle p-3">
+              <span className="text-ink-muted">API &amp; Database</span>
+              <Badge tone={health.ok ? "success" : "danger"}>
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                {health.status} ({health.database.dialect})
+              </Badge>
+            </div>
+            <div className="flex items-center justify-between rounded-xl bg-subtle p-3">
+              <span className="text-ink-muted">Speech-to-Text</span>
+              <span className="font-mono text-xs text-ink">
+                {health.capabilities.voice_stt}
+              </span>
+            </div>
+            <div className="flex items-center justify-between rounded-xl bg-subtle p-3">
+              <span className="text-ink-muted">AI Structuring</span>
+              <span className="font-mono text-xs text-ink">
+                {health.capabilities.ai_structuring}
+              </span>
+            </div>
+            <div className="flex items-center justify-between rounded-xl bg-subtle p-3">
+              <span className="text-ink-muted">Telugu / Code-Mixing</span>
+              <span className="font-mono text-xs text-ink">
+                {health.capabilities.multilingual_telugu_english}
+              </span>
+            </div>
+          </div>
+        ) : (
+          <p className="text-sm text-ink-muted">Checking backend status...</p>
+        )}
+      </Modal>
+
+      <ToastViewport
+        toasts={toasts}
+        onDismiss={(id) =>
+          setToasts((prev) => prev.filter((item) => item.id !== id))
+        }
+      />
+    </>
   );
 }
 

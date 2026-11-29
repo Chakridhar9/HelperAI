@@ -1,37 +1,57 @@
 :root {
+  /* Surfaces */
   --bg-canvas: #faf9f6;
   --bg-surface: #ffffff;
   --bg-subtle: #f3f1ec;
+  --bg-elevated: #ffffff;
   --border-default: #e5e2dc;
+  --border-strong: #d3cec4;
 
+  /* Ink */
   --text-primary: #171a1f;
   --text-secondary: #4a515e;
-  --text-muted: #6f7785;
+  --text-muted: #6e7684;
 
+  /* Brand — Calm Academic Indigo */
   --brand-primary: #2f54eb;
   --brand-primary-hover: #2141c8;
   --brand-soft: #eef2ff;
 
+  /* Semantic Status */
   --status-success: #0f9d68;
   --status-warning: #d97706;
   --status-danger: #d9383a;
+
+  /* Elevation */
+  --shadow-sm: 0 1px 2px rgba(23, 26, 31, 0.05);
+  --shadow-md: 0 8px 24px rgba(23, 26, 31, 0.08);
+
+  /* Radii & Spacing rhythm */
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.25rem;
 }
 
 .dark {
-  --bg-canvas: #0f1115;
-  --bg-surface: #171a21;
-  --bg-subtle: #1f242d;
-  --border-default: #29303d;
+  --bg-canvas: #0e1015;
+  --bg-surface: #161922;
+  --bg-subtle: #1e2330;
+  --bg-elevated: #1c202b;
+  --border-default: #293040;
+  --border-strong: #394256;
 
   --text-primary: #f3f4f6;
   --text-secondary: #b9c0cc;
   --text-muted: #8b94a5;
 
-  --brand-primary: #5c7cfa;
-  --brand-primary-hover: #748ffc;
-  --brand-soft: rgba(92, 124, 250, 0.14);
+  --brand-primary: #6382ff;
+  --brand-primary-hover: #7c97ff;
+  --brand-soft: rgba(99, 130, 255, 0.15);
 
   --status-success: #20c997;
   --status-warning: #f59f00;
   --status-danger: #ff6b6b;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
 }
