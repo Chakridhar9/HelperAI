@@ -26,11 +26,14 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   size?: ButtonSize;
   loading?: boolean;
+  leftIcon?: ReactNode;
   children: ReactNode;
 }
 
+
 export function Button({
   variant = "primary",
+  leftIcon,
   size = "md",
   loading = false,
   disabled,
@@ -52,7 +55,8 @@ export function Button({
           className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent"
         />
       )}
-      {children}
+      {leftIcon && <span className="mr-1.5">{leftIcon}</span>}
+        {children}
     </button>
   );
 }

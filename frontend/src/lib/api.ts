@@ -224,3 +224,80 @@ export function addClassroomSubject(
     body: JSON.stringify({ name }),
   });
 }
+
+// ---------------------------------------------------------------------------
+// Voice / STT API
+// ---------------------------------------------------------------------------
+
+export interface TranscriptionResponse {
+  ok: boolean;
+  transcript: string;
+  detected_language: string;
+  confidence: number | null;
+  low_confidence: boolean;
+  confidence_warning: string | null;
+  provider: string;
+  latency_ms: number;
+  warnings: string[];
+  fallback_used: boolean;
+  attempts: Array<{
+    provider: string;
+    success: boolean;
+    latency_ms: number;
+    error: string | null;
+  }>;
+  audio_retained: boolean;
+  privacy_note: string;
+}
+
+export interface STTStatusResponse {
+  providers: Record<string, { configured: boolean; status: string }>;
+  any_configured: boolean;
+  text_fallback_available: boolean;
+}
+
+/** Upload audio blob for transcription. Audio is never stored server-side. */
+export async function transcribeAudio(
+  audioBlob: Blob,
+  filename: string,
+  languageHint: string = "auto"
+): Promise<TranscriptionResponse> {
+  const token = getStoredToken();
+  const authHeader: Record<string, string> = token
+    ? { Authorization: `Bearer ${token}` }
+    : {};
+
+  const formData = new FormData();
+  formData.append("audio", audioBlob, filename);
+  formData.append("language_hint", languageHint);
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}/voice/transcribe`, {
+      method: "POST",
+      headers: authHeader,
+      body: formData,
+    });
+  } catch {
+    throw new ApiClientError(
+      "Unable to reach the HelperAI backend. Check the API server is running."
+    );
+  }
+
+  const contentType = response.headers.get("content-type") || "";
+  const isJson = contentType.includes("application/json");
+  const payload = isJson ? await response.json() : null;
+
+  if (!response.ok) {
+    const serverMessage =
+      payload?.error?.message ||
+      payload?.detail ||
+      `Transcription failed with HTTP ${response.status}.`;
+    throw new ApiClientError(serverMessage, response.status);
+  }
+  return payload as TranscriptionResponse;
+}
+
+export function fetchSTTStatus(): Promise<STTStatusResponse> {
+  return apiRequest<STTStatusResponse>("/voice/stt-status");
+}

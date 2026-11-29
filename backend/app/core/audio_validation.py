@@ -31,6 +31,7 @@ class ValidatedAudioInfo:
     size_bytes: int
     detected_container: str
     duration_seconds: float | None = None
+    is_silent: bool = False
 
 
 def _detect_audio_container(payload: bytes) -> str | None:
@@ -60,15 +61,27 @@ def _detect_audio_container(payload: bytes) -> str | None:
     return None
 
 
-def _extract_wav_duration_seconds(payload: bytes) -> float:
-    """Parse WAV header and verify frame integrity."""
+def _extract_wav_info(payload: bytes) -> tuple[float, bool]:
+    """Parse WAV header, verify frame integrity, and detect digital silence."""
     try:
         with wave.open(io.BytesIO(payload), "rb") as wav_file:
             frame_rate = wav_file.getframerate()
             frames = wav_file.getnframes()
+            sampwidth = wav_file.getsampwidth()
             if frame_rate <= 0:
                 raise AudioValidationError("Malformed WAV audio: invalid sample rate.")
-            return frames / float(frame_rate)
+            duration = frames / float(frame_rate)
+
+            is_silent = False
+            if frames > 0 and sampwidth == 2:
+                raw_frames = wav_file.readframes(min(frames, frame_rate * 10))
+                import array
+                samples = array.array("h")
+                samples.frombytes(raw_frames[: len(raw_frames) - (len(raw_frames) % 2)])
+                if samples:
+                    peak = max(abs(min(samples)), abs(max(samples)))
+                    is_silent = peak < 100
+            return duration, is_silent
     except wave.Error as exc:
         raise AudioValidationError("Malformed WAV audio file.") from exc
 
@@ -100,8 +113,9 @@ def validate_audio_payload(
         )
 
     duration: float | None = None
+    is_silent = False
     if detected == "wav":
-        duration = _extract_wav_duration_seconds(payload)
+        duration, is_silent = _extract_wav_info(payload)
         if duration <= 0.0:
             raise AudioValidationError("Audio recording contains no duration.")
         if duration > max_duration_seconds:
@@ -114,4 +128,5 @@ def validate_audio_payload(
         size_bytes=len(payload),
         detected_container=detected,
         duration_seconds=duration,
+        is_silent=is_silent,
     )
