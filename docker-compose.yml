@@ -1,0 +1,49 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-helperai}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-helperai}
+      POSTGRES_DB: ${POSTGRES_DB:-helperai}
+    volumes:
+      - helperai_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-helperai} -d ${POSTGRES_DB:-helperai}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      APP_PORT: 8000
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-helperai}:${POSTGRES_PASSWORD:-helperai}@postgres:5432/${POSTGRES_DB:-helperai}
+      CORS_ORIGINS: http://localhost:${FRONTEND_PORT:-5173},http://127.0.0.1:${FRONTEND_PORT:-5173}
+      DEMO_MODE_ENABLED: ${DEMO_MODE_ENABLED:-true}
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  frontend:
+    build:
+      context: ./frontend
+    ports:
+      - "${FRONTEND_PORT:-5173}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  helperai_pgdata:
