@@ -2,12 +2,14 @@
 
 from collections.abc import Generator
 from functools import lru_cache
+from typing import Annotated
 
+from fastapi import Depends
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 
 
 @lru_cache
@@ -25,9 +27,11 @@ def get_session_factory(database_url: str | None = None) -> sessionmaker[Session
     return sessionmaker(autocommit=False, autoflush=False, bind=get_engine(database_url))
 
 
-def get_db() -> Generator[Session, None, None]:
+def get_db(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> Generator[Session, None, None]:
     """FastAPI dependency yielding a scoped database session."""
-    SessionLocal = get_session_factory()
+    SessionLocal = get_session_factory(settings.database_url)
     db = SessionLocal()
     try:
         yield db

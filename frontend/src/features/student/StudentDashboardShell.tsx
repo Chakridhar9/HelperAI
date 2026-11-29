@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   BookOpen,
   CheckCircle2,
@@ -7,6 +7,7 @@ import {
   GraduationCap,
   Inbox,
   MessageSquare,
+  Plus,
   Sparkles,
 } from "lucide-react";
 import {
@@ -18,12 +19,18 @@ import type { StudentNavTab } from "../../components/layout/AppShell";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
+import { Input } from "../../components/ui/FormFields";
 import { Modal } from "../../components/ui/Modal";
 import { CardSkeleton, EmptyState } from "../../components/ui/States";
 import {
   VoiceCaptureShell,
   type LocalDraftPreview,
 } from "../../components/voice/VoiceCaptureShell";
+import {
+  joinClassroom,
+  listClassrooms,
+  type ClassroomItem,
+} from "../../lib/api";
 
 const STATUS_TONE = {
   Draft: "neutral",
@@ -57,6 +64,44 @@ export function StudentDashboardShell({
   const [inspectingDoubt, setInspectingDoubt] = useState<DemoDoubtItem | null>(
     null
   );
+
+  const [liveClassrooms, setLiveClassrooms] = useState<ClassroomItem[]>([]);
+  const [joinCode, setJoinCode] = useState("");
+  const [joining, setJoining] = useState(false);
+
+  const loadClassrooms = async () => {
+    try {
+      const res = await listClassrooms();
+      setLiveClassrooms(res.classrooms);
+    } catch {
+      // Keep UI functional even if classrooms fetch fails
+    }
+  };
+
+  useEffect(() => {
+    void loadClassrooms();
+  }, []);
+
+  const handleJoinClassroom = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = joinCode.trim().toUpperCase();
+    if (!trimmed) return;
+    setJoining(true);
+    try {
+      const res = await joinClassroom(trimmed);
+      setJoinCode("");
+      await loadClassrooms();
+      onNotify("Joined classroom", res.message, "success");
+    } catch (err) {
+      onNotify(
+        "Could not join classroom",
+        err instanceof Error ? err.message : "Invalid classroom code.",
+        "error"
+      );
+    } finally {
+      setJoining(false);
+    }
+  };
 
   const activeClassroom =
     DEMO_CLASSROOMS.find((c) => c.id === selectedClassroomId) ||
@@ -317,60 +362,153 @@ export function StudentDashboardShell({
       )}
 
       {activeTab === "classrooms" && (
-        <div className="grid gap-4 md:grid-cols-2">
-          {DEMO_CLASSROOMS.map((cls) => {
-            const isSelected = cls.id === activeClassroom.id;
-            return (
-              <Card
-                key={cls.id}
-                className={isSelected ? "border-brand ring-1 ring-brand/20" : ""}
+        <div className="space-y-5">
+          {/* Join a real classroom */}
+          <Card>
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <h2 className="text-base font-semibold text-ink">
+                  Join a Classroom
+                </h2>
+                <p className="mt-0.5 text-xs text-ink-muted">
+                  Enter the 6-character code shared by your teacher to enroll.
+                </p>
+              </div>
+              <form
+                onSubmit={handleJoinClassroom}
+                className="flex w-full items-end gap-2 sm:w-auto"
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
-                      <BookOpen className="h-5 w-5" />
+                <div className="flex-1 sm:w-44">
+                  <Input
+                    label="Classroom code"
+                    value={joinCode}
+                    onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                    placeholder="e.g., A1B2C3"
+                    maxLength={10}
+                    required
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  loading={joining}
+                >
+                  <Plus className="h-4 w-4" />
+                  Join
+                </Button>
+              </form>
+            </div>
+          </Card>
+
+          {liveClassrooms.length > 0 && (
+            <div className="space-y-2.5">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                Your Enrolled Classrooms ({liveClassrooms.length})
+              </h3>
+              <div className="grid gap-4 md:grid-cols-2">
+                {liveClassrooms.map((cls) => (
+                  <Card key={cls.id} className="border-brand/40">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+                          <BookOpen className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <h2 className="text-base font-semibold text-ink">
+                            {cls.name}
+                          </h2>
+                          <p className="mt-0.5 text-xs text-ink-muted">
+                            {cls.teacher_name} • Code:{" "}
+                            <code className="font-mono font-semibold text-ink">
+                              {cls.code}
+                            </code>
+                          </p>
+                        </div>
+                      </div>
+                      <Badge tone="success">Enrolled</Badge>
                     </div>
-                    <div>
-                      <h2 className="text-base font-semibold text-ink">
-                        {cls.name}
-                      </h2>
-                      <p className="mt-0.5 text-xs text-ink-muted">
-                        {cls.teacherName} • Join Code:{" "}
-                        <code className="font-mono font-semibold text-ink">
-                          {cls.code}
-                        </code>
+                    {cls.description && (
+                      <p className="mt-3 text-xs text-ink-muted">
+                        {cls.description}
                       </p>
+                    )}
+                    <div className="mt-4 flex flex-wrap gap-1.5">
+                      {cls.subjects.length > 0 ? (
+                        cls.subjects.map((subj) => (
+                          <Badge key={subj.id} tone="brand">
+                            {subj.name}
+                          </Badge>
+                        ))
+                      ) : (
+                        <span className="text-xs text-ink-soft">
+                          No subjects added yet.
+                        </span>
+                      )}
                     </div>
-                  </div>
-                  <Badge tone="neutral">Demo Class</Badge>
-                </div>
+                  </Card>
+                ))}
+              </div>
+            </div>
+          )}
 
-                <div className="mt-4 flex flex-wrap gap-1.5">
-                  {cls.subjects.map((subj) => (
-                    <button
-                      key={subj}
-                      type="button"
-                      onClick={() => {
-                        setSelectedClassroomId(cls.id);
-                        setSelectedSubject(subj);
-                        onTabChange("ask");
-                        onNotify(
-                          `Selected ${subj}`,
-                          `Switched to Ask Doubt for ${cls.name}.`,
-                          "info"
-                        );
-                      }}
-                      className="rounded-lg border border-border bg-subtle px-2.5 py-1 text-xs font-medium text-ink-muted hover:border-brand hover:text-brand"
-                    >
-                      {subj}
-                    </button>
-                  ))}
-                </div>
+          <div className="space-y-2.5">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
+              Demo Preview Classrooms
+            </h3>
+            <div className="grid gap-4 md:grid-cols-2">
+              {DEMO_CLASSROOMS.map((cls) => {
+                const isSelected = cls.id === activeClassroom.id;
+                return (
+                  <Card
+                    key={cls.id}
+                    className={isSelected ? "border-brand ring-1 ring-brand/20" : ""}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
+                          <BookOpen className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <h2 className="text-base font-semibold text-ink">
+                            {cls.name}
+                          </h2>
+                          <p className="mt-0.5 text-xs text-ink-muted">
+                            {cls.teacherName} • Join Code:{" "}
+                            <code className="font-mono font-semibold text-ink">
+                              {cls.code}
+                            </code>
+                          </p>
+                        </div>
+                      </div>
+                      <Badge tone="neutral">Demo Class</Badge>
+                    </div>
 
-                <div className="mt-5 flex items-center justify-between border-t border-border pt-3.5">
+                    <div className="mt-4 flex flex-wrap gap-1.5">
+                      {cls.subjects.map((subj) => (
+                        <button
+                          key={subj}
+                          type="button"
+                          onClick={() => {
+                            setSelectedClassroomId(cls.id);
+                            setSelectedSubject(subj);
+                            onTabChange("ask");
+                            onNotify(
+                              `Selected ${subj}`,
+                              `Switched to Ask Doubt for ${cls.name}.`,
+                              "info"
+                            );
+                          }}
+                          className="rounded-lg border border-border bg-subtle px-2.5 py-1 text-xs font-medium text-ink-muted hover:border-brand hover:text-brand"
+                        >
+                          {subj}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="mt-5 flex items-center justify-between border-t border-border pt-3.5">
                   <span className="inline-flex items-center gap-1.5 text-xs text-ink-soft">
                     <GraduationCap className="h-3.5 w-3.5" />
-                    Classroom enrollment activates in Stage 3
+                    Demo preview classroom
                   </span>
                   <Button
                     variant={isSelected ? "secondary" : "primary"}
@@ -386,6 +524,8 @@ export function StudentDashboardShell({
               </Card>
             );
           })}
+            </div>
+          </div>
         </div>
       )}
 

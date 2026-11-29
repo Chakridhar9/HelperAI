@@ -40,3 +40,9 @@ All major technical decisions, rationale, alternatives, costs, risks, and valida
 - **Status:** Provisional (Pending Stage 9 Evaluation)
 - **Decision:** Start classroom doubt grouping with local `scikit-learn` TF-IDF on real submitted records; evaluate multilingual (Telugu + English) grouping quality before advertising multilingual clustering.
 - **Validation Method:** Stage 9 clustering evaluation on realistic multi-doubt datasets.
+
+## D7 — Stage 3 Authentication, RBAC & Classroom Isolation
+- **Status:** Accepted & Verified (Stage 3)
+- **Decision:** Password hashing via `bcrypt`, stateless HS256 JWT tokens (`sub` + `role` + `exp`), server-side role enforcement (`require_student` / `require_teacher`), and server-side classroom membership checks on both REST (`/api/v1/classrooms/*`) and WebSocket (`/api/v1/ws/classrooms/{id}`) endpoints. Demo logins (`is_demo=True`, `is_verified=True`) are gated behind `demo_mode_enabled`.
+- **Reason:** Prevents client-side role spoofing, cross-classroom data leakage, and unauthenticated WebSocket access.
+- **Validation Method:** `pytest` suite (`test_stage3_auth_classrooms.py`) covering registration, login, expired/malformed JWTs, demo mode disablement, cross-teacher/cross-student RBAC isolation, and WebSocket handshake rejection/acceptance.

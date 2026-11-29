@@ -67,7 +67,7 @@ def health_check(
             ),
             "multilingual_telugu_english": "unverified_pending_stage4_benchmark",
             "doubt_clustering": "provisional_unverified_pending_stage9",
-            "websockets_auth": "planned_stage3_and_stage7",
+            "websockets_auth": "enforced_classroom_ws_ready",
         },
         privacy_notice=(
             "Audio uploads are processed transiently and deleted immediately after transcription. "

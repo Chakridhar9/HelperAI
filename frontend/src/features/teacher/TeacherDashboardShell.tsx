@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   Activity,
   AlertCircle,
@@ -8,6 +8,7 @@ import {
   EyeOff,
   Filter,
   Inbox,
+  Plus,
   Send,
   Sparkles,
   User,
@@ -24,6 +25,12 @@ import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
 import { Input, Select, Textarea } from "../../components/ui/FormFields";
 import { CardSkeleton, EmptyState } from "../../components/ui/States";
+import {
+  addClassroomSubject,
+  createClassroom,
+  listClassrooms,
+  type ClassroomItem,
+} from "../../lib/api";
 
 const PRIORITY_TONE = {
   Urgent: "danger",
@@ -62,6 +69,71 @@ export function TeacherDashboardShell({
     DEMO_STUDENT_DOUBTS[0].id
   );
   const [replyDraft, setReplyDraft] = useState("");
+
+  const [liveClassrooms, setLiveClassrooms] = useState<ClassroomItem[]>([]);
+  const [newClassName, setNewClassName] = useState("");
+  const [newClassDesc, setNewClassDesc] = useState("");
+  const [creatingClass, setCreatingClass] = useState(false);
+  const [subjectInputs, setSubjectInputs] = useState<Record<string, string>>({});
+
+  const loadClassrooms = async () => {
+    try {
+      const res = await listClassrooms();
+      setLiveClassrooms(res.classrooms);
+    } catch {
+      // Keep UI functional
+    }
+  };
+
+  useEffect(() => {
+    void loadClassrooms();
+  }, []);
+
+  const handleCreateClassroom = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = newClassName.trim();
+    if (!trimmed) return;
+    setCreatingClass(true);
+    try {
+      const created = await createClassroom({
+        name: trimmed,
+        description: newClassDesc.trim(),
+      });
+      setNewClassName("");
+      setNewClassDesc("");
+      await loadClassrooms();
+      onNotify(
+        "Classroom created",
+        `${created.name} is ready. Join code: ${created.code}`,
+        "success"
+      );
+    } catch (err) {
+      onNotify(
+        "Could not create classroom",
+        err instanceof Error ? err.message : "Failed to create classroom.",
+        "error"
+      );
+    } finally {
+      setCreatingClass(false);
+    }
+  };
+
+  const handleAddSubject = async (classroomId: string) => {
+    const raw = (subjectInputs[classroomId] || "").trim();
+    if (!raw) return;
+    try {
+      await addClassroomSubject(classroomId, raw);
+      setSubjectInputs((prev) => ({ ...prev, [classroomId]: "" }));
+      await loadClassrooms();
+      onNotify("Subject added", `Added "${raw}".`, "success");
+    } catch (err) {
+      onNotify(
+        "Could not add subject",
+        err instanceof Error ? err.message : "Failed to add subject.",
+        "error"
+      );
+    }
+  };
 
   const allSubjects = useMemo(
     () => Array.from(new Set(DEMO_CLASSROOMS.flatMap((c) => c.subjects))),
@@ -474,43 +546,176 @@ export function TeacherDashboardShell({
       )}
 
       {activeTab === "classrooms" && (
-        <div className="grid gap-4 md:grid-cols-2">
-          {DEMO_CLASSROOMS.map((cls) => (
-            <Card key={cls.id}>
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-semibold text-ink">{cls.name}</h2>
-                  <p className="mt-0.5 text-xs text-ink-muted">
-                    {cls.studentCount} demo students • {cls.subjects.length} subjects
-                  </p>
-                </div>
-                <Badge tone="neutral">Demo Class</Badge>
+        <div className="space-y-5">
+          {/* Create new classroom */}
+          <Card>
+            <h2 className="text-base font-semibold text-ink">
+              Create a New Classroom
+            </h2>
+            <p className="mt-0.5 text-xs text-ink-muted">
+              Students join privately using the generated 6-character code.
+            </p>
+            <form
+              onSubmit={handleCreateClassroom}
+              className="mt-4 grid gap-3 sm:grid-cols-12 sm:items-end"
+            >
+              <div className="sm:col-span-5">
+                <Input
+                  label="Classroom name"
+                  value={newClassName}
+                  onChange={(e) => setNewClassName(e.target.value)}
+                  placeholder="e.g., CS201 Data Structures"
+                  required
+                  minLength={2}
+                />
               </div>
-
-              <div className="mt-4 flex flex-wrap gap-1.5">
-                {cls.subjects.map((subj) => (
-                  <Badge key={subj} tone="brand">
-                    {subj}
-                  </Badge>
-                ))}
+              <div className="sm:col-span-5">
+                <Input
+                  label="Description (optional)"
+                  value={newClassDesc}
+                  onChange={(e) => setNewClassDesc(e.target.value)}
+                  placeholder="e.g., Fall 2026 Section A"
+                />
               </div>
-
-              <div className="mt-5 flex items-center justify-between rounded-xl border border-border bg-subtle/60 px-3.5 py-2.5">
-                <div>
-                  <span className="text-[11px] text-ink-soft">Joining Code</span>
-                  <p className="font-mono text-sm font-bold text-ink">{cls.code}</p>
-                </div>
+              <div className="sm:col-span-2">
                 <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handleCopyCode(cls.code)}
+                  type="submit"
+                  variant="primary"
+                  className="w-full"
+                  loading={creatingClass}
                 >
-                  <Copy className="h-3.5 w-3.5" />
-                  Copy Code
+                  <Plus className="h-4 w-4" />
+                  Create
                 </Button>
               </div>
-            </Card>
-          ))}
+            </form>
+          </Card>
+
+          {liveClassrooms.length > 0 && (
+            <div className="space-y-2.5">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                Your Live Classrooms ({liveClassrooms.length})
+              </h3>
+              <div className="grid gap-4 md:grid-cols-2">
+                {liveClassrooms.map((cls) => (
+                  <Card key={cls.id} className="border-brand/40">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h2 className="text-base font-semibold text-ink">
+                          {cls.name}
+                        </h2>
+                        <p className="mt-0.5 text-xs text-ink-muted">
+                          {cls.member_count} enrolled students •{" "}
+                          {cls.subjects.length} subjects
+                        </p>
+                      </div>
+                      <Badge tone="success">Live Class</Badge>
+                    </div>
+
+                    <div className="mt-4 flex flex-wrap gap-1.5">
+                      {cls.subjects.length > 0 ? (
+                        cls.subjects.map((subj) => (
+                          <Badge key={subj.id} tone="brand">
+                            {subj.name}
+                          </Badge>
+                        ))
+                      ) : (
+                        <span className="text-xs text-ink-soft">
+                          No subjects yet — add one below.
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="mt-3 flex gap-2">
+                      <input
+                        type="text"
+                        value={subjectInputs[cls.id] || ""}
+                        onChange={(e) =>
+                          setSubjectInputs((prev) => ({
+                            ...prev,
+                            [cls.id]: e.target.value,
+                          }))
+                        }
+                        placeholder="Add subject (e.g., Recursion)"
+                        className="flex-1 rounded-xl border border-border bg-surface px-3 py-1.5 text-xs text-ink placeholder:text-ink-soft focus:border-brand focus:outline-none"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void handleAddSubject(cls.id)}
+                      >
+                        Add
+                      </Button>
+                    </div>
+
+                    <div className="mt-4 flex items-center justify-between rounded-xl border border-border bg-subtle/60 px-3.5 py-2.5">
+                      <div>
+                        <span className="text-[11px] text-ink-soft">
+                          Joining Code
+                        </span>
+                        <p className="font-mono text-sm font-bold text-ink">
+                          {cls.code}
+                        </p>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleCopyCode(cls.code)}
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                        Copy Code
+                      </Button>
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-2.5">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
+              Demo Preview Classrooms
+            </h3>
+            <div className="grid gap-4 md:grid-cols-2">
+              {DEMO_CLASSROOMS.map((cls) => (
+                <Card key={cls.id}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h2 className="text-base font-semibold text-ink">{cls.name}</h2>
+                      <p className="mt-0.5 text-xs text-ink-muted">
+                        {cls.studentCount} demo students • {cls.subjects.length} subjects
+                      </p>
+                    </div>
+                    <Badge tone="neutral">Demo Class</Badge>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap gap-1.5">
+                    {cls.subjects.map((subj) => (
+                      <Badge key={subj} tone="brand">
+                        {subj}
+                      </Badge>
+                    ))}
+                  </div>
+
+                  <div className="mt-5 flex items-center justify-between rounded-xl border border-border bg-subtle/60 px-3.5 py-2.5">
+                    <div>
+                      <span className="text-[11px] text-ink-soft">Joining Code</span>
+                      <p className="font-mono text-sm font-bold text-ink">{cls.code}</p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleCopyCode(cls.code)}
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      Copy Code
+                    </Button>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          </div>
         </div>
       )}
 

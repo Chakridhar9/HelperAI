@@ -4,25 +4,26 @@ import {
   AppShell,
   type StudentNavTab,
   type TeacherNavTab,
-  type WorkspaceRole,
 } from "./components/layout/AppShell";
 import { Badge } from "./components/ui/Badge";
 import { Button } from "./components/ui/Button";
 import { Modal } from "./components/ui/Modal";
 import { PrivacyModal } from "./components/ui/PrivacyModal";
-import { ErrorState } from "./components/ui/States";
+import { CardSkeleton, ErrorState } from "./components/ui/States";
 import {
   ToastViewport,
   type ToastItem,
   type ToastTone,
 } from "./components/ui/Toast";
+import { AuthProvider, useAuth } from "./context/AuthContext";
+import { AuthPage } from "./features/auth/AuthPage";
 import { StudentDashboardShell } from "./features/student/StudentDashboardShell";
 import { TeacherDashboardShell } from "./features/teacher/TeacherDashboardShell";
 import { fetchHealth, type HealthResponse } from "./lib/api";
 
-export function App() {
+function AppContent() {
+  const { user, loading: authLoading, logout } = useAuth();
   const [darkMode, setDarkMode] = useState(false);
-  const [role, setRole] = useState<WorkspaceRole>("student");
   const [studentTab, setStudentTab] = useState<StudentNavTab>("ask");
   const [teacherTab, setTeacherTab] = useState<TeacherNavTab>("queue");
 
@@ -72,45 +73,66 @@ export function App() {
     void loadHealth();
   }, []);
 
+  const handleLogout = () => {
+    logout();
+    notify("Signed out", "Your session has been cleared.", "info");
+  };
+
   return (
     <>
-      <AppShell
-        role={role}
-        onRoleChange={setRole}
-        studentTab={studentTab}
-        onStudentTabChange={setStudentTab}
-        teacherTab={teacherTab}
-        onTeacherTabChange={setTeacherTab}
-        darkMode={darkMode}
-        onToggleDarkMode={() => setDarkMode((prev) => !prev)}
-        health={health}
-        healthError={healthError}
-        onOpenPrivacy={() => setPrivacyOpen(true)}
-        onOpenSystemStatus={() => setStatusModalOpen(true)}
-      >
-        {healthError && (
-          <div className="mb-5">
-            <ErrorState
-              title="Backend API offline"
-              message={`${healthError} UI shells remain inspectable in Demo Preview mode, and real backend operations will fail until port 8000 is reachable.`}
-              onRetry={loadHealth}
-            />
-          </div>
-        )}
+      {authLoading ? (
+        <div className="mx-auto max-w-2xl px-4 py-16">
+          <CardSkeleton />
+        </div>
+      ) : !user ? (
+        <AuthPage
+          darkMode={darkMode}
+          onToggleDarkMode={() => setDarkMode((prev) => !prev)}
+          health={health}
+          healthError={healthError}
+          onOpenPrivacy={() => setPrivacyOpen(true)}
+          onOpenSystemStatus={() => setStatusModalOpen(true)}
+          onNotify={notify}
+        />
+      ) : (
+        <AppShell
+          user={user}
+          onLogout={handleLogout}
+          studentTab={studentTab}
+          onStudentTabChange={setStudentTab}
+          teacherTab={teacherTab}
+          onTeacherTabChange={setTeacherTab}
+          darkMode={darkMode}
+          onToggleDarkMode={() => setDarkMode((prev) => !prev)}
+          health={health}
+          healthError={healthError}
+          onOpenPrivacy={() => setPrivacyOpen(true)}
+          onOpenSystemStatus={() => setStatusModalOpen(true)}
+        >
+          {healthError && (
+            <div className="mb-5">
+              <ErrorState
+                title="Backend API offline"
+                message={`${healthError} Confirm the FastAPI service on port 8000 is running.`}
+                onRetry={loadHealth}
+              />
+            </div>
+          )}
 
-        {role === "student" ? (
-          <StudentDashboardShell
-            activeTab={studentTab}
-            onTabChange={setStudentTab}
-            onNotify={notify}
-          />
-        ) : (
-          <TeacherDashboardShell
-            activeTab={teacherTab}
-            onNotify={notify}
-          />
-        )}
-      </AppShell>
+          {user.role === "student" ? (
+            <StudentDashboardShell
+              activeTab={studentTab}
+              onTabChange={setStudentTab}
+              onNotify={notify}
+            />
+          ) : (
+            <TeacherDashboardShell
+              activeTab={teacherTab}
+              onNotify={notify}
+            />
+          )}
+        </AppShell>
+      )}
 
       <PrivacyModal
         open={privacyOpen}
@@ -188,6 +210,14 @@ export function App() {
         }
       />
     </>
+  );
+}
+
+export function App() {
+  return (
+    <AuthProvider>
+      <AppContent />
+    </AuthProvider>
   );
 }
 

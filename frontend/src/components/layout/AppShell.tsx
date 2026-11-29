@@ -3,13 +3,14 @@ import {
   Activity,
   GraduationCap,
   LayoutDashboard,
+  LogOut,
   Mic,
   Moon,
   Shield,
   Sun,
   UserCheck,
 } from "lucide-react";
-import type { HealthResponse } from "../../lib/api";
+import type { AuthUser, HealthResponse } from "../../lib/api";
 import { Badge } from "../ui/Badge";
 
 export type WorkspaceRole = "student" | "teacher";
@@ -17,8 +18,8 @@ export type StudentNavTab = "ask" | "doubts" | "classrooms";
 export type TeacherNavTab = "queue" | "classrooms" | "insights";
 
 export function AppShell({
-  role,
-  onRoleChange,
+  user,
+  onLogout,
   studentTab,
   onStudentTabChange,
   teacherTab,
@@ -31,8 +32,8 @@ export function AppShell({
   onOpenSystemStatus,
   children,
 }: {
-  role: WorkspaceRole;
-  onRoleChange: (role: WorkspaceRole) => void;
+  user: AuthUser;
+  onLogout: () => void;
   studentTab: StudentNavTab;
   onStudentTabChange: (tab: StudentNavTab) => void;
   teacherTab: TeacherNavTab;
@@ -45,6 +46,7 @@ export function AppShell({
   onOpenSystemStatus: () => void;
   children: ReactNode;
 }) {
+  const role: WorkspaceRole = user.role;
   const navItems =
     role === "student"
       ? [
@@ -81,9 +83,11 @@ export function AppShell({
                 <span className="whitespace-nowrap text-sm font-bold tracking-tight sm:text-base">
                   HelperAI
                 </span>
-                <span className="hidden sm:inline-flex">
-                  <Badge tone="warning">Stage 2 Demo Shell</Badge>
-                </span>
+                {user.is_demo && (
+                  <span className="hidden sm:inline-flex">
+                    <Badge tone="warning">Demo Account</Badge>
+                  </span>
+                )}
               </div>
               <p className="hidden truncate text-xs text-ink-muted sm:block">
                 Ask without fear. Learn without limits.
@@ -91,37 +95,20 @@ export function AppShell({
             </div>
           </div>
 
-          {/* Role Preview Switcher (Stage 2 shell navigation; real auth arrives in Stage 3) */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <div
-              role="group"
-              aria-label="Preview workspace role"
-              className="inline-flex rounded-xl border border-border bg-subtle p-0.5 sm:p-1"
-            >
-              <button
-                type="button"
-                onClick={() => onRoleChange("student")}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium transition-colors sm:px-2.5 sm:py-1.5 ${
-                  role === "student"
-                    ? "bg-surface text-ink shadow-sm"
-                    : "text-ink-muted hover:text-ink"
-                }`}
-              >
-                <GraduationCap className="hidden h-3.5 w-3.5 sm:block" />
-                <span>Student</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onRoleChange("teacher")}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium transition-colors sm:px-2.5 sm:py-1.5 ${
-                  role === "teacher"
-                    ? "bg-surface text-ink shadow-sm"
-                    : "text-ink-muted hover:text-ink"
-                }`}
-              >
-                <UserCheck className="hidden h-3.5 w-3.5 sm:block" />
-                <span>Teacher</span>
-              </button>
+            {/* Authenticated user pill */}
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-subtle px-2.5 py-1.5 text-xs font-medium text-ink">
+              {role === "student" ? (
+                <GraduationCap className="h-3.5 w-3.5 text-brand" />
+              ) : (
+                <UserCheck className="h-3.5 w-3.5 text-brand" />
+              )}
+              <span className="max-w-[110px] truncate sm:max-w-[160px]">
+                {user.name}
+              </span>
+              <span className="hidden text-ink-muted capitalize sm:inline">
+                ({role})
+              </span>
             </div>
 
             <button
@@ -139,7 +126,13 @@ export function AppShell({
                     : "bg-status-warning"
                 }`}
               />
-              <span>{health?.ok ? "API Connected" : healthError ? "API Offline" : "Checking..."}</span>
+              <span>
+                {health?.ok
+                  ? "API Connected"
+                  : healthError
+                  ? "API Offline"
+                  : "Checking..."}
+              </span>
             </button>
 
             <button
@@ -160,17 +153,32 @@ export function AppShell({
             >
               {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
+
+            <button
+              type="button"
+              onClick={onLogout}
+              aria-label="Sign out"
+              title="Sign out"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-surface px-2.5 text-xs font-medium text-ink-muted hover:bg-subtle hover:text-ink"
+            >
+              <LogOut className="h-4 w-4" />
+              <span className="hidden md:inline">Sign Out</span>
+            </button>
           </div>
         </div>
       </header>
 
-      {/* Honest Stage 2 Demo Notice Banner */}
+      {/* Stage 3 status banner */}
       <div className="border-b border-border bg-brand-soft/60">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs sm:px-6">
           <p className="text-ink-muted">
-            <strong className="font-semibold text-ink">UI Shell &amp; Design System (Stage 2):</strong>{" "}
-            Sample classrooms and doubts below are clearly marked{" "}
-            <span className="font-semibold text-ink">Demo Preview Data</span>. Authentication, live STT/AI, and DB persistence unlock in Stages 3–8.
+            <strong className="font-semibold text-ink">
+              Authenticated Workspace:
+            </strong>{" "}
+            Classroom creation &amp; joining are live via the backend API. Doubt
+            items marked{" "}
+            <span className="font-semibold text-ink">Demo Preview Data</span>{" "}
+            remain preview shells until Stages 4–8.
           </p>
           <button
             type="button"
