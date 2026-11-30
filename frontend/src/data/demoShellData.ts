@@ -33,6 +33,15 @@ export interface DemoDoubtItem {
   createdAtLabel: string;
   teacherResponsePreview?: string;
   aiDraftSuggestion?: string;
+  replies?: Array<{
+    id: string;
+    doubt_id: string;
+    author_id: string | null;
+    author_role: "student" | "teacher";
+    author_name: string;
+    message: string;
+    created_at: string;
+  }>;
 }
 
 export const DEMO_CLASSROOMS: DemoClassroom[] = [

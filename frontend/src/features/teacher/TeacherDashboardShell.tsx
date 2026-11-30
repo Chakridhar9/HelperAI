@@ -113,7 +113,8 @@ export function TeacherDashboardShell({
     let mappedStatus: DemoDoubtItem["status"] = "Pending Teacher";
     if (d.status === "ANSWERED") mappedStatus = "Answered";
     else if (d.status === "RESOLVED") mappedStatus = "Resolved";
-    else if (d.status === "SUBMITTED" || d.status === "OPEN") mappedStatus = "Pending Teacher";
+    else if (d.status === "OPEN") mappedStatus = "Follow-up";
+    else if (d.status === "SUBMITTED") mappedStatus = "Pending Teacher";
 
     let mappedPriority: DemoDoubtItem["priority"] = "Normal";
     if (d.priority === "URGENT" || d.priority === "HIGH") mappedPriority = "Urgent";
@@ -135,6 +136,7 @@ export function TeacherDashboardShell({
       status: mappedStatus,
       createdAtLabel: formatRelativeTime(d.created_at),
       teacherResponsePreview: lastReply,
+      replies: d.replies,
     };
   };
 
@@ -282,7 +284,13 @@ export function TeacherDashboardShell({
   const visibleDoubts = useMemo(() => {
     if (previewState === "empty") return [];
     return effectiveDoubts.filter((d) => {
-      if (statusFilter !== "all" && d.status !== statusFilter) return false;
+      if (statusFilter !== "all") {
+        if (statusFilter === "Pending Teacher") {
+          if (d.status !== "Pending Teacher" && d.status !== "Follow-up") return false;
+        } else if (d.status !== statusFilter) {
+          return false;
+        }
+      }
       if (subjectFilter !== "All Subjects" && d.subject !== subjectFilter) {
         return false;
       }
@@ -301,10 +309,11 @@ export function TeacherDashboardShell({
   const activeDoubt =
     visibleDoubts.find((d) => d.id === selectedDoubtId) || visibleDoubts[0] || null;
 
-  const pendingCount = effectiveDoubts.filter((d) => d.status === "Pending Teacher").length;
-  const answeredCount = effectiveDoubts.filter(
-    (d) => d.status === "Answered" || d.status === "Resolved"
+  const pendingCount = effectiveDoubts.filter(
+    (d) => d.status === "Pending Teacher" || d.status === "Follow-up"
   ).length;
+  const answeredCount = effectiveDoubts.filter((d) => d.status === "Answered").length;
+  const resolvedCount = effectiveDoubts.filter((d) => d.status === "Resolved").length;
 
   const handleInsertAiDraft = () => {
     if (!activeDoubt) return;
@@ -446,27 +455,27 @@ export function TeacherDashboardShell({
         </Card>
         <Card className="p-4">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-ink-muted">Pending Review</span>
+            <span className="text-xs font-medium text-ink-muted">Needs Response</span>
             <Clock className="h-4 w-4 text-status-warning" />
           </div>
           <p className="mt-2 text-2xl font-bold text-ink">{pendingCount}</p>
-          <p className="mt-1 text-xs text-ink-soft">Awaiting teacher approval</p>
+          <p className="mt-1 text-xs text-ink-soft">New doubts &amp; student follow-ups</p>
         </Card>
         <Card className="p-4">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-ink-muted">Answered / Resolved</span>
-            <CheckCircle2 className="h-4 w-4 text-status-success" />
+            <span className="text-xs font-medium text-ink-muted">Answered</span>
+            <CheckCircle2 className="h-4 w-4 text-brand" />
           </div>
           <p className="mt-2 text-2xl font-bold text-ink">{answeredCount}</p>
-          <p className="mt-1 text-xs text-ink-soft">Demo preview threads</p>
+          <p className="mt-1 text-xs text-ink-soft">Awaiting student confirmation</p>
         </Card>
         <Card className="p-4">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-ink-muted">Real-Time Queue</span>
-            <Activity className="h-4 w-4 text-ink-muted" />
+            <span className="text-xs font-medium text-ink-muted">Resolved</span>
+            <CheckCircle2 className="h-4 w-4 text-status-success" />
           </div>
-          <p className="mt-2 text-sm font-semibold text-ink">Stage 7 WebSocket</p>
-          <p className="mt-1 text-xs text-ink-soft">Auth-gated live updates pending</p>
+          <p className="mt-2 text-2xl font-bold text-ink">{resolvedCount}</p>
+          <p className="mt-1 text-xs text-ink-soft">Confirmed understood</p>
         </Card>
       </div>
 
@@ -678,7 +687,58 @@ export function TeacherDashboardShell({
                     </div>
                   </div>
 
-                  {activeDoubt.teacherResponsePreview && (
+                  {activeDoubt.status === "Resolved" && (
+                    <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 flex items-center gap-2.5 text-xs text-emerald-700 dark:text-emerald-400">
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
+                      <span>
+                        Student confirmed understanding and marked this doubt as <strong>Resolved</strong>. You may still post further clarification if needed.
+                      </span>
+                    </div>
+                  )}
+
+                  {activeDoubt.status === "Follow-up" && (
+                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 flex items-center gap-2.5 text-xs text-amber-700 dark:text-amber-400">
+                      <AlertCircle className="h-4 w-4 shrink-0 text-amber-500" />
+                      <span>
+                        Student posted a follow-up question. Please review the thread and reply below.
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Conversation Thread */}
+                  {activeDoubt.replies && activeDoubt.replies.length > 0 ? (
+                    <div className="space-y-3 border-t border-border pt-4">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
+                        Conversation Thread ({activeDoubt.replies.length} {activeDoubt.replies.length === 1 ? "message" : "messages"})
+                      </p>
+                      <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+                        {activeDoubt.replies.map((rep) => (
+                          <div
+                            key={rep.id}
+                            className={`rounded-xl p-3.5 border ${
+                              rep.author_role === "teacher"
+                                ? "border-emerald-500/30 bg-emerald-500/10"
+                                : "border-brand/30 bg-brand-soft/20"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 mb-1.5">
+                              <span className="font-semibold text-xs text-ink flex items-center gap-1.5">
+                                {rep.author_role === "teacher"
+                                  ? "👨‍🏫 Teacher (You)"
+                                  : "🎓 " + (activeDoubt.anonymous ? "Anonymous Student" : rep.author_name || "Student")}
+                              </span>
+                              <span className="text-[11px] text-ink-muted">
+                                {formatRelativeTime(rep.created_at)}
+                              </span>
+                            </div>
+                            <p className="text-sm text-ink whitespace-pre-wrap leading-relaxed">
+                              {rep.message}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : activeDoubt.teacherResponsePreview ? (
                     <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-3.5 text-xs sm:text-sm">
                       <p className="font-semibold text-status-success">
                         Approved Teacher Response
@@ -687,7 +747,7 @@ export function TeacherDashboardShell({
                         {activeDoubt.teacherResponsePreview}
                       </p>
                     </div>
-                  )}
+                  ) : null}
 
                   {/* Teacher Answer Interface */}
                   <div className="space-y-3 border-t border-border pt-4">

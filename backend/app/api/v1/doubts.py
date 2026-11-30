@@ -342,6 +342,7 @@ async def post_reply(
     if current_user.role == "teacher":
         doubt.status = DoubtStatus.ANSWERED.value
         doubt.answered_at = now
+        doubt.resolved_at = None
         doubt.updated_at = now
         # Create persistent notification for the student
         notif_to_create = Notification(
@@ -356,6 +357,7 @@ async def post_reply(
     else:
         # Student follow-up transitions to OPEN
         doubt.status = DoubtStatus.OPEN.value
+        doubt.resolved_at = None
         doubt.updated_at = now
         # Notify the teacher of student follow-up
         if doubt.classroom and doubt.classroom.teacher_id:
@@ -430,6 +432,7 @@ async def update_doubt_status(
 
     now = datetime.now(timezone.utc)
 
+    status_notif = None
     if body.status:
         target_status = body.status.upper()
         if target_status not in DoubtStatus._value2member_map_:
@@ -445,10 +448,41 @@ async def update_doubt_status(
                 detail="Students can only resolve or reopen doubts.",
             )
 
+        student_display = "Anonymous Student" if doubt.is_anonymous else current_user.name
         if target_status == DoubtStatus.RESOLVED.value:
             doubt.resolved_at = now
+            if current_user.role == "student" and doubt.classroom and doubt.classroom.teacher_id:
+                status_notif = Notification(
+                    user_id=doubt.classroom.teacher_id,
+                    classroom_id=doubt.classroom_id,
+                    doubt_id=doubt.id,
+                    notification_type=NotificationType.DOUBT_STATUS_CHANGED,
+                    title="Doubt Resolved",
+                    message=f"{student_display} marked '{doubt.structured_title[:50]}...' as resolved.",
+                    created_at=now,
+                )
+            elif current_user.role == "teacher":
+                status_notif = Notification(
+                    user_id=doubt.student_id,
+                    classroom_id=doubt.classroom_id,
+                    doubt_id=doubt.id,
+                    notification_type=NotificationType.DOUBT_STATUS_CHANGED,
+                    title="Doubt Resolved by Teacher",
+                    message=f"Your teacher marked '{doubt.structured_title[:50]}...' as resolved.",
+                    created_at=now,
+                )
         elif target_status == DoubtStatus.OPEN.value:
             doubt.resolved_at = None
+            if current_user.role == "student" and doubt.classroom and doubt.classroom.teacher_id:
+                status_notif = Notification(
+                    user_id=doubt.classroom.teacher_id,
+                    classroom_id=doubt.classroom_id,
+                    doubt_id=doubt.id,
+                    notification_type=NotificationType.DOUBT_STATUS_CHANGED,
+                    title="Doubt Reopened",
+                    message=f"{student_display} reopened '{doubt.structured_title[:50]}...'.",
+                    created_at=now,
+                )
 
         doubt.status = target_status
         doubt.updated_at = now
@@ -459,6 +493,8 @@ async def update_doubt_status(
             doubt.priority = target_priority
             doubt.updated_at = now
 
+    if status_notif:
+        db.add(status_notif)
     db.commit()
     db.refresh(doubt)
 
@@ -470,6 +506,8 @@ async def update_doubt_status(
             "doubt_id": doubt.id,
             "status": doubt.status,
             "priority": doubt.priority,
+            "classroom_id": doubt.classroom_id,
+            "student_id": doubt.student_id,
         },
     )
 

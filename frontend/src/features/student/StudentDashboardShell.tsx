@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, useCallback, type FormEvent } from "react";
 import {
   BookOpen,
+  Check,
+  CheckCheck,
   CheckCircle2,
   Clock,
   EyeOff,
@@ -9,6 +11,8 @@ import {
   MessageSquare,
   Plus,
   RefreshCw,
+  RotateCcw,
+  Send,
   Sparkles,
 } from "lucide-react";
 import {
@@ -20,7 +24,7 @@ import type { StudentNavTab } from "../../components/layout/AppShell";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
-import { Input } from "../../components/ui/FormFields";
+import { Input, Textarea } from "../../components/ui/FormFields";
 import { Modal } from "../../components/ui/Modal";
 import { CardSkeleton, EmptyState } from "../../components/ui/States";
 import {
@@ -32,6 +36,8 @@ import {
   joinClassroom,
   listClassrooms,
   listDoubts,
+  postDoubtReply,
+  updateDoubtStatus,
   type ClassroomItem,
   type DoubtItem,
 } from "../../lib/api";
@@ -78,6 +84,10 @@ export function StudentDashboardShell({
   const [inspectingDetail, setInspectingDetail] = useState<DoubtItem | null>(null);
   const [inspectingLoading, setInspectingLoading] = useState(false);
   const [inspectingError, setInspectingError] = useState<string | null>(null);
+  const [followUpText, setFollowUpText] = useState("");
+  const [sendingFollowUp, setSendingFollowUp] = useState(false);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [showFollowUpInput, setShowFollowUpInput] = useState(false);
 
   const [liveClassrooms, setLiveClassrooms] = useState<ClassroomItem[]>([]);
   const [liveDoubts, setLiveDoubts] = useState<DemoDoubtItem[]>([]);
@@ -108,7 +118,7 @@ export function StudentDashboardShell({
     let mappedStatus: DemoDoubtItem["status"] = "Submitted";
     if (d.status === "ANSWERED") mappedStatus = "Answered";
     else if (d.status === "RESOLVED") mappedStatus = "Resolved";
-    else if (d.status === "OPEN") mappedStatus = "Pending Teacher";
+    else if (d.status === "OPEN") mappedStatus = "Follow-up";
     else if (d.status === "SUBMITTED") mappedStatus = "Submitted";
 
     let mappedPriority: DemoDoubtItem["priority"] = "Normal";
@@ -131,6 +141,7 @@ export function StudentDashboardShell({
       status: mappedStatus,
       createdAtLabel: formatRelativeTime(d.created_at),
       teacherResponsePreview: lastReply,
+      replies: d.replies,
     };
   };
 
@@ -159,6 +170,8 @@ export function StudentDashboardShell({
     setInspectingDoubt(doubt);
     setInspectingDetail(null);
     setInspectingError(null);
+    setFollowUpText("");
+    setShowFollowUpInput(false);
 
     // If it's a live database doubt, fetch full thread
     if (isLiveMode && liveDoubts.some((d) => d.id === doubt.id)) {
@@ -173,6 +186,76 @@ export function StudentDashboardShell({
       } finally {
         setInspectingLoading(false);
       }
+    }
+  };
+
+  const handleSendFollowUp = async () => {
+    if (!inspectingDoubt || !followUpText.trim()) return;
+    setSendingFollowUp(true);
+    try {
+      await postDoubtReply(inspectingDoubt.id, followUpText.trim());
+      setFollowUpText("");
+      setShowFollowUpInput(false);
+      onNotify("Follow-up sent", "Your question was sent to your teacher.", "success");
+      const updated = await getDoubt(inspectingDoubt.id);
+      if (updated?.doubt) {
+        setInspectingDetail(updated.doubt);
+        setInspectingDoubt(mapBackendDoubtToDemoDoubt(updated.doubt));
+      }
+      void loadDoubts();
+    } catch (err) {
+      onNotify(
+        "Failed to send follow-up",
+        err instanceof Error ? err.message : "Error sending follow-up message.",
+        "error"
+      );
+    } finally {
+      setSendingFollowUp(false);
+    }
+  };
+
+  const handleMarkResolved = async () => {
+    if (!inspectingDoubt) return;
+    setUpdatingStatus(true);
+    try {
+      const res = await updateDoubtStatus(inspectingDoubt.id, "RESOLVED");
+      onNotify("Doubt marked as resolved", "Glad to hear your question was clarified!", "success");
+      if (res?.doubt) {
+        setInspectingDetail(res.doubt);
+        setInspectingDoubt(mapBackendDoubtToDemoDoubt(res.doubt));
+      }
+      void loadDoubts();
+    } catch (err) {
+      onNotify(
+        "Failed to resolve doubt",
+        err instanceof Error ? err.message : "Error updating doubt status.",
+        "error"
+      );
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
+
+  const handleReopen = async () => {
+    if (!inspectingDoubt) return;
+    setUpdatingStatus(true);
+    try {
+      const res = await updateDoubtStatus(inspectingDoubt.id, "OPEN");
+      setShowFollowUpInput(true);
+      onNotify("Doubt reopened", "Thread reopened. You can post further questions.", "info");
+      if (res?.doubt) {
+        setInspectingDetail(res.doubt);
+        setInspectingDoubt(mapBackendDoubtToDemoDoubt(res.doubt));
+      }
+      void loadDoubts();
+    } catch (err) {
+      onNotify(
+        "Failed to reopen doubt",
+        err instanceof Error ? err.message : "Error reopening doubt.",
+        "error"
+      );
+    } finally {
+      setUpdatingStatus(false);
     }
   };
 
@@ -294,7 +377,13 @@ export function StudentDashboardShell({
         return false;
       }
       if (doubtFilter === "pending") {
-        return d.status === "Pending Teacher" || d.status === "Answered" || d.status === "Draft" || d.status === "Submitted";
+        return (
+          d.status === "Pending Teacher" ||
+          d.status === "Answered" ||
+          d.status === "Draft" ||
+          d.status === "Submitted" ||
+          d.status === "Follow-up"
+        );
       }
       if (doubtFilter === "resolved") {
         return d.status === "Resolved";
@@ -304,7 +393,11 @@ export function StudentDashboardShell({
   }, [allDoubts, doubtFilter, selectedSubject]);
 
   const pendingCount = allDoubts.filter(
-    (d) => d.status === "Pending Teacher" || d.status === "Answered"
+    (d) =>
+      d.status === "Pending Teacher" ||
+      d.status === "Answered" ||
+      d.status === "Follow-up" ||
+      d.status === "Submitted"
   ).length;
   const resolvedCount = allDoubts.filter((d) => d.status === "Resolved").length;
 
@@ -543,13 +636,20 @@ export function StudentDashboardShell({
                     </div>
                   )}
 
+                  {doubt.status === "Answered" && (
+                    <div className="mt-2 text-xs text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1.5">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Teacher answered — check answer to confirm understanding or ask follow-up
+                    </div>
+                  )}
+
                   <div className="mt-4 flex justify-end">
                     <Button
-                      variant="outline"
+                      variant={doubt.status === "Answered" ? "primary" : "outline"}
                       size="sm"
                       onClick={() => void handleOpenDoubtDetails(doubt)}
                     >
-                      Inspect Details
+                      {doubt.status === "Answered" ? "Review & Reply" : "Inspect Details"}
                     </Button>
                   </div>
                 </Card>
@@ -840,6 +940,91 @@ export function StudentDashboardShell({
                 </div>
               )}
             </div>
+
+            {/* Resolution Feedback & Closed-Loop Controls */}
+            {isLiveMode && inspectingDoubt && (
+              <div className="border-t border-border pt-4 space-y-3">
+                {inspectingDoubt.status === "Answered" && (
+                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4">
+                    <p className="font-semibold text-xs text-ink flex items-center gap-1.5">
+                      <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                      Teacher has answered your question!
+                    </p>
+                    <p className="text-xs text-ink-muted mt-1">
+                      Did this explanation resolve your doubt, or do you still need clarification?
+                    </p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        onClick={handleMarkResolved}
+                        loading={updatingStatus}
+                        leftIcon={<Check className="h-3.5 w-3.5" />}
+                      >
+                        I Understood (Mark Resolved)
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setShowFollowUpInput((prev) => !prev)}
+                        leftIcon={<MessageSquare className="h-3.5 w-3.5" />}
+                      >
+                        I Still Have a Doubt
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {inspectingDoubt.status === "Resolved" && (
+                  <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3.5 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <CheckCheck className="h-4 w-4 text-emerald-500" />
+                      <span className="text-xs font-medium text-ink">
+                        This doubt is marked as <strong>Resolved</strong>.
+                      </span>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={handleReopen}
+                      loading={updatingStatus}
+                      leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+                    >
+                      Reopen Thread
+                    </Button>
+                  </div>
+                )}
+
+                {/* Follow-up input form */}
+                {(inspectingDoubt.status !== "Resolved" || showFollowUpInput) && (
+                  <div className="rounded-xl border border-border bg-subtle/50 p-3.5 space-y-3">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft flex items-center gap-1.5">
+                      <MessageSquare className="h-3.5 w-3.5 text-brand" />
+                      Ask a Follow-up Question
+                    </p>
+                    <Textarea
+                      id="student-followup-input"
+                      placeholder="Type your follow-up or what you'd like the teacher to clarify further..."
+                      value={followUpText}
+                      onChange={(e) => setFollowUpText(e.target.value)}
+                      rows={3}
+                    />
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        onClick={handleSendFollowUp}
+                        loading={sendingFollowUp}
+                        disabled={sendingFollowUp || !followUpText.trim()}
+                        leftIcon={<Send className="h-3.5 w-3.5" />}
+                      >
+                        Send Follow-up
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
       </Modal>
