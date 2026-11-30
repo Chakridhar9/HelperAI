@@ -35,7 +35,7 @@ class SarvamSTTProvider(STTProvider):
     def __init__(
         self,
         api_key: str,
-        model: str = "saarika:v2",
+        model: str = "saaras:v3",
         timeout_seconds: float = 25.0,
         client_factory: Any = None,
     ) -> None:
