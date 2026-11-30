@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, useCallback, type FormEvent } from "react";
 import {
   BookOpen,
   CheckCircle2,
@@ -35,6 +35,7 @@ import {
   type ClassroomItem,
   type DoubtItem,
 } from "../../lib/api";
+import { useClassroomRealtime, WebSocketEvent } from "../../lib/useClassroomRealtime";
 
 const STATUS_TONE = {
   Draft: "neutral",
@@ -49,10 +50,16 @@ export function StudentDashboardShell({
   activeTab,
   onTabChange,
   onNotify,
+  onRealtimeStatusChange,
+  onNewNotification,
+  inspectDoubtId,
 }: {
   activeTab: StudentNavTab;
   onTabChange: (tab: StudentNavTab) => void;
   onNotify: (title: string, description: string, tone?: "info" | "success" | "warning" | "error") => void;
+  onRealtimeStatusChange?: (connected: boolean) => void;
+  onNewNotification?: () => void;
+  inspectDoubtId?: string | null;
 }) {
   const [selectedClassroomId, setSelectedClassroomId] = useState(
     DEMO_CLASSROOMS[0].id
@@ -173,10 +180,74 @@ export function StudentDashboardShell({
     try {
       const res = await listClassrooms();
       setLiveClassrooms(res.classrooms);
+      if (res.classrooms.length > 0) {
+        setSelectedClassroomId((prev) => {
+          if (res.classrooms.some((c) => c.id === prev)) return prev;
+          return res.classrooms[0].id;
+        });
+      }
     } catch {
       // Keep UI functional even if classrooms fetch fails
     }
   };
+
+  // Real-time WebSocket connection & event handling
+  const handleRealtimeEvent = useCallback(
+    (event: WebSocketEvent) => {
+      if (event.type === "new_reply") {
+        void loadDoubts();
+        if (onNewNotification) onNewNotification();
+        if (inspectingDoubt && inspectingDoubt.id === event.doubt_id) {
+          void getDoubt(event.doubt_id).then((res) => {
+            if (res?.doubt) setInspectingDetail(res.doubt);
+          });
+        }
+        if (event.author_role === "teacher") {
+          onNotify(
+            "Teacher Replied!",
+            "Your teacher posted an answer to your doubt.",
+            "success"
+          );
+        }
+      } else if (event.type === "doubt_status_changed") {
+        void loadDoubts();
+        if (onNewNotification) onNewNotification();
+        if (inspectingDoubt && inspectingDoubt.id === event.doubt_id) {
+          void getDoubt(event.doubt_id).then((res) => {
+            if (res?.doubt) setInspectingDetail(res.doubt);
+          });
+        }
+      }
+    },
+    [inspectingDoubt, onNotify, onNewNotification]
+  );
+
+  const { isConnected: wsConnected } = useClassroomRealtime({
+    classroomId: selectedClassroomId,
+    onEvent: handleRealtimeEvent,
+    onPoll: loadDoubts,
+    pollingFallbackMs: 5000,
+  });
+
+  useEffect(() => {
+    if (onRealtimeStatusChange) {
+      onRealtimeStatusChange(wsConnected);
+    }
+  }, [wsConnected, onRealtimeStatusChange]);
+
+  // If directed to inspect a specific doubt ID (e.g. from notification click)
+  useEffect(() => {
+    if (inspectDoubtId) {
+      void getDoubt(inspectDoubtId).then((res) => {
+        if (res?.doubt) {
+          const mapped = mapBackendDoubtToDemoDoubt(res.doubt);
+          setInspectingDoubt(mapped);
+          setInspectingDetail(res.doubt);
+          onTabChange("doubts");
+        }
+      });
+    }
+  }, [inspectDoubtId, onTabChange]);
 
   useEffect(() => {
     void loadClassrooms();

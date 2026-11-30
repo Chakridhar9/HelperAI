@@ -578,3 +578,63 @@ export function updateDoubtStatus(
     body: JSON.stringify({ status, priority }),
   });
 }
+
+// ---------------------------------------------------------------------------
+// Stage 7: Notification Types & API Functions
+// ---------------------------------------------------------------------------
+
+export interface NotificationItem {
+  id: string;
+  user_id: string;
+  classroom_id: string;
+  doubt_id: string | null;
+  notification_type: "teacher_reply" | "new_doubt" | "doubt_status_changed";
+  title: string;
+  message: string;
+  is_read: boolean;
+  created_at: string;
+  read_at: string | null;
+}
+
+export interface NotificationListResponse {
+  ok: boolean;
+  notifications: NotificationItem[];
+  unread_count: number;
+}
+
+export interface NotificationUpdateResponse {
+  ok: boolean;
+  notification: NotificationItem;
+  unread_count: number;
+}
+
+export interface NotificationReadAllResponse {
+  ok: boolean;
+  marked_count: number;
+  unread_count: number;
+}
+
+export function listNotifications(params?: {
+  limit?: number;
+  unread_only?: boolean;
+}): Promise<{ ok: boolean; notifications: NotificationItem[]; unread_count: number }> {
+  const query = new URLSearchParams();
+  if (params?.limit) query.set("limit", String(params.limit));
+  if (params?.unread_only !== undefined) query.set("unread_only", String(params.unread_only));
+  const qs = query.toString();
+  return apiRequest<{ ok: boolean; notifications: NotificationItem[]; unread_count: number }>(
+    `/notifications${qs ? `?${qs}` : ""}`
+  );
+}
+
+export function markNotificationAsRead(notificationId: string): Promise<NotificationUpdateResponse> {
+  return apiRequest<NotificationUpdateResponse>(`/notifications/${notificationId}/read`, {
+    method: "PATCH",
+  });
+}
+
+export function markAllNotificationsAsRead(): Promise<NotificationReadAllResponse> {
+  return apiRequest<NotificationReadAllResponse>("/notifications/read-all", {
+    method: "POST",
+  });
+}

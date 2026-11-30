@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, useCallback, type FormEvent } from "react";
 import {
   Activity,
   AlertCircle,
@@ -35,6 +35,7 @@ import {
   type ClassroomItem,
   type DoubtItem,
 } from "../../lib/api";
+import { useClassroomRealtime, WebSocketEvent } from "../../lib/useClassroomRealtime";
 
 const PRIORITY_TONE = {
   Urgent: "danger",
@@ -53,9 +54,15 @@ const STATUS_TONE = {
 export function TeacherDashboardShell({
   activeTab,
   onNotify,
+  onRealtimeStatusChange,
+  onNewNotification,
+  inspectDoubtId,
 }: {
   activeTab: TeacherNavTab;
   onNotify: (title: string, description: string, tone?: "info" | "success" | "warning" | "error") => void;
+  onRealtimeStatusChange?: (connected: boolean) => void;
+  onNewNotification?: () => void;
+  inspectDoubtId?: string | null;
 }) {
   const [doubts, setDoubts] = useState<DemoDoubtItem[]>(DEMO_STUDENT_DOUBTS);
   const [liveDoubts, setLiveDoubts] = useState<DemoDoubtItem[]>([]);
@@ -165,6 +172,50 @@ export function TeacherDashboardShell({
       // Keep UI functional
     }
   };
+
+  const activeClassroomId = useMemo(() => {
+    if (liveClassrooms.length > 0) return liveClassrooms[0].id;
+    return DEMO_CLASSROOMS[0].id;
+  }, [liveClassrooms]);
+
+  // Real-time WebSocket connection & event handling
+  const handleRealtimeEvent = useCallback(
+    (event: WebSocketEvent) => {
+      if (event.type === "new_doubt") {
+        void loadDoubts();
+        if (onNewNotification) onNewNotification();
+        onNotify(
+          "New Student Doubt!",
+          `A student submitted: "${event.title || 'New doubt'}"`,
+          "info"
+        );
+      } else if (event.type === "new_reply" || event.type === "doubt_status_changed") {
+        void loadDoubts();
+        if (onNewNotification) onNewNotification();
+      }
+    },
+    [onNotify, onNewNotification]
+  );
+
+  const { isConnected: wsConnected } = useClassroomRealtime({
+    classroomId: activeClassroomId,
+    onEvent: handleRealtimeEvent,
+    onPoll: loadDoubts,
+    pollingFallbackMs: 5000,
+  });
+
+  useEffect(() => {
+    if (onRealtimeStatusChange) {
+      onRealtimeStatusChange(wsConnected);
+    }
+  }, [wsConnected, onRealtimeStatusChange]);
+
+  // If directed to inspect a specific doubt ID (e.g. from notification click)
+  useEffect(() => {
+    if (inspectDoubtId) {
+      setSelectedDoubtId(inspectDoubtId);
+    }
+  }, [inspectDoubtId]);
 
   useEffect(() => {
     void loadClassrooms();

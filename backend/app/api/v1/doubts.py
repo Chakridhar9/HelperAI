@@ -13,6 +13,7 @@ from app.core.security import get_current_user
 from app.db.session import get_db
 from app.models.classroom import Classroom, ClassroomMember
 from app.models.doubt import Doubt, DoubtPriority, DoubtReply, DoubtStatus
+from app.models.notification import Notification, NotificationType
 from app.models.user import User
 from app.schemas.doubt import (
     DoubtCreateRequest,
@@ -130,6 +131,21 @@ async def create_doubt(
     db.commit()
     db.refresh(doubt)
 
+    # If submitted by student, create persistent notification for the classroom teacher
+    if current_user.role == "student" and classroom.teacher_id:
+        student_display = "Anonymous Student" if doubt.is_anonymous else current_user.name
+        teacher_notif = Notification(
+            user_id=classroom.teacher_id,
+            classroom_id=classroom.id,
+            doubt_id=doubt.id,
+            notification_type=NotificationType.NEW_DOUBT,
+            title=f"New Doubt: {doubt.structured_title[:60]}",
+            message=f"{student_display} submitted a new doubt in {classroom.name}.",
+            created_at=datetime.now(timezone.utc),
+        )
+        db.add(teacher_notif)
+        db.commit()
+
     logger.info("Created doubt %s in classroom %s (anon=%s)", doubt.id, classroom.id, doubt.is_anonymous)
 
     # Broadcast real-time event to classroom
@@ -142,6 +158,8 @@ async def create_doubt(
             "subject": doubt.subject,
             "status": doubt.status,
             "priority": doubt.priority,
+            "is_anonymous": doubt.is_anonymous,
+            "classroom_id": classroom.id,
         },
     )
 
@@ -319,17 +337,42 @@ async def post_reply(
         created_at=now,
     )
 
-    # State transition
+    # State transition & Notification creation
+    notif_to_create = None
     if current_user.role == "teacher":
         doubt.status = DoubtStatus.ANSWERED.value
         doubt.answered_at = now
         doubt.updated_at = now
+        # Create persistent notification for the student
+        notif_to_create = Notification(
+            user_id=doubt.student_id,
+            classroom_id=doubt.classroom_id,
+            doubt_id=doubt.id,
+            notification_type=NotificationType.TEACHER_REPLY,
+            title="Teacher Replied to Your Doubt",
+            message=f"{current_user.name} answered your doubt: '{doubt.structured_title[:50]}...'",
+            created_at=now,
+        )
     else:
         # Student follow-up transitions to OPEN
         doubt.status = DoubtStatus.OPEN.value
         doubt.updated_at = now
+        # Notify the teacher of student follow-up
+        if doubt.classroom and doubt.classroom.teacher_id:
+            student_display = "Anonymous Student" if doubt.is_anonymous else current_user.name
+            notif_to_create = Notification(
+                user_id=doubt.classroom.teacher_id,
+                classroom_id=doubt.classroom_id,
+                doubt_id=doubt.id,
+                notification_type=NotificationType.DOUBT_STATUS_CHANGED,
+                title="Student Follow-up on Doubt",
+                message=f"{student_display} posted a follow-up on '{doubt.structured_title[:50]}...'",
+                created_at=now,
+            )
 
     db.add(reply)
+    if notif_to_create:
+        db.add(notif_to_create)
     db.commit()
     db.refresh(reply)
     db.refresh(doubt)
@@ -342,7 +385,10 @@ async def post_reply(
             "doubt_id": doubt.id,
             "reply_id": reply.id,
             "author_role": current_user.role,
+            "author_id": current_user.id,
             "updated_status": doubt.status,
+            "student_id": doubt.student_id,
+            "classroom_id": doubt.classroom_id,
         },
     )
 

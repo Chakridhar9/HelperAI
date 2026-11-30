@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import type { AuthUser, HealthResponse } from "../../lib/api";
 import { Badge } from "../ui/Badge";
+import { NotificationCenter } from "../notifications/NotificationCenter";
 
 export type WorkspaceRole = "student" | "teacher";
 export type StudentNavTab = "ask" | "doubts" | "classrooms";
@@ -30,6 +31,9 @@ export function AppShell({
   healthError,
   onOpenPrivacy,
   onOpenSystemStatus,
+  onOpenDoubt,
+  isRealtimeConnected = true,
+  notificationTrigger = 0,
   children,
 }: {
   user: AuthUser;
@@ -44,6 +48,9 @@ export function AppShell({
   healthError: string | null;
   onOpenPrivacy: () => void;
   onOpenSystemStatus: () => void;
+  onOpenDoubt?: (doubtId: string) => void;
+  isRealtimeConnected?: boolean;
+  notificationTrigger?: number;
   children: ReactNode;
 }) {
   const role: WorkspaceRole = user.role;
@@ -134,6 +141,13 @@ export function AppShell({
                   : "Checking..."}
               </span>
             </button>
+
+            {/* Notifications Center */}
+            <NotificationCenter
+              onOpenDoubt={onOpenDoubt}
+              isRealtimeConnected={isRealtimeConnected}
+              refreshTrigger={notificationTrigger}
+            />
 
             <button
               type="button"

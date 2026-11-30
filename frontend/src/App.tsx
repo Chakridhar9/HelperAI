@@ -34,6 +34,9 @@ function AppContent() {
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [statusModalOpen, setStatusModalOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [isRealtimeConnected, setIsRealtimeConnected] = useState<boolean>(false);
+  const [notificationTrigger, setNotificationTrigger] = useState<number>(0);
+  const [inspectDoubtId, setInspectDoubtId] = useState<string | null>(null);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", darkMode);
@@ -108,6 +111,16 @@ function AppContent() {
           healthError={healthError}
           onOpenPrivacy={() => setPrivacyOpen(true)}
           onOpenSystemStatus={() => setStatusModalOpen(true)}
+          onOpenDoubt={(doubtId) => {
+            setInspectDoubtId(doubtId);
+            if (user.role === "student") {
+              setStudentTab("doubts");
+            } else {
+              setTeacherTab("queue");
+            }
+          }}
+          isRealtimeConnected={isRealtimeConnected}
+          notificationTrigger={notificationTrigger}
         >
           {healthError && (
             <div className="mb-5">
@@ -124,11 +137,17 @@ function AppContent() {
               activeTab={studentTab}
               onTabChange={setStudentTab}
               onNotify={notify}
+              onRealtimeStatusChange={setIsRealtimeConnected}
+              onNewNotification={() => setNotificationTrigger((n) => n + 1)}
+              inspectDoubtId={inspectDoubtId}
             />
           ) : (
             <TeacherDashboardShell
               activeTab={teacherTab}
               onNotify={notify}
+              onRealtimeStatusChange={setIsRealtimeConnected}
+              onNewNotification={() => setNotificationTrigger((n) => n + 1)}
+              inspectDoubtId={inspectDoubtId}
             />
           )}
         </AppShell>
