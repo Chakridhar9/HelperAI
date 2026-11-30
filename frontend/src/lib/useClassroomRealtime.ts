@@ -13,6 +13,26 @@ interface UseClassroomRealtimeOptions {
   onPoll?: () => void;
 }
 
+export function resolveWsBaseUrl(): string {
+  const envWs = import.meta.env.VITE_WS_BASE_URL;
+  if (envWs && envWs.trim()) {
+    return envWs.trim().replace(/\/+$/, "");
+  }
+  const envApi = import.meta.env.VITE_API_BASE_URL;
+  if (envApi && envApi.trim().startsWith("http")) {
+    const wsScheme = envApi.trim().startsWith("https:") ? "wss:" : "ws:";
+    const clean = envApi.trim().replace(/^https?:/, wsScheme).replace(/\/+$/, "");
+    if (clean.endsWith("/api/v1")) {
+      return `${clean}/ws`;
+    }
+    return `${clean}/api/v1/ws`;
+  }
+  // Default same-origin WebSocket URL
+  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const host = window.location.host;
+  return `${protocol}//${host}/api/v1/ws`;
+}
+
 export function useClassroomRealtime({
   classroomId,
   onEvent,
@@ -64,9 +84,8 @@ export function useClassroomRealtime({
       return;
     }
 
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const host = window.location.host;
-    const wsUrl = `${protocol}//${host}/api/v1/ws/classrooms/${classroomId}?token=${encodeURIComponent(token)}`;
+    const wsBase = resolveWsBaseUrl();
+    const wsUrl = `${wsBase}/classrooms/${classroomId}?token=${encodeURIComponent(token)}`;
 
     try {
       const ws = new WebSocket(wsUrl);

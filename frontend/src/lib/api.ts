@@ -76,7 +76,19 @@ export class ApiClientError extends Error {
   }
 }
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api/v1";
+function resolveApiBase(): string {
+  const envUrl = import.meta.env.VITE_API_BASE_URL;
+  if (!envUrl || !envUrl.trim()) {
+    return "/api/v1";
+  }
+  const clean = envUrl.trim().replace(/\/+$/, "");
+  if (clean.endsWith("/api/v1")) {
+    return clean;
+  }
+  return `${clean}/api/v1`;
+}
+
+export const API_BASE = resolveApiBase();
 const TOKEN_STORAGE_KEY = "helperai_access_token";
 
 export function getStoredToken(): string | null {
