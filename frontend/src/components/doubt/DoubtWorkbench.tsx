@@ -14,13 +14,14 @@ import {
 } from "lucide-react";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
+import { Select } from "../ui/FormFields";
+import { listClassrooms, createDoubt, type ClassroomItem, type CreateDoubtPayload } from "../../lib/api";
 import { Card } from "../ui/Card";
 import { Input, Textarea } from "../ui/FormFields";
 import {
   analyzeDoubt,
   clarifyDoubt,
   explainConcept,
-  previewTeacherReady,
   type DoubtAnalysis,
   type ConceptExplanation,
   type TeacherReadyDoubt,
@@ -47,6 +48,28 @@ export function DoubtWorkbench({
   onNotify,
   onReset,
 }: DoubtWorkbenchProps) {
+  // Load classrooms for submission
+  const [classrooms, setClassrooms] = useState<ClassroomItem[]>([]);
+  
+  const [selectedClassroom, setSelectedClassroom] = useState<string>("");
+
+  useEffect(() => {
+    const fetch = async () => {
+
+      try {
+        const res = await listClassrooms();
+        setClassrooms(res.classrooms);
+        if (res.classrooms.length) setSelectedClassroom(res.classrooms[0].id);
+      } catch (err) {
+        onNotify("Classroom load failed", err instanceof Error ? err.message : "Unable to fetch classrooms", "error");
+      } finally {
+  
+      }
+    };
+    void fetch();
+  }, []);
+
+
   const [phase, setPhase] = useState<"idle" | "analyzing" | "analyzed" | "clarifying" | "error">("idle");
   const [analysis, setAnalysis] = useState<DoubtAnalysis | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -174,33 +197,49 @@ export function DoubtWorkbench({
       );
       return;
     }
+    if (!selectedClassroom) {
+      onNotify("Select classroom", "Please select a classroom before submitting.", "warning");
+      return;
+    }
 
     setSubmitting(true);
-    const doubtPayload: TeacherReadyDoubt = {
-      original_text: rawText,
+    const doubtPayload: CreateDoubtPayload = {
+      classroom_id: selectedClassroom,
+      original_transcript: rawText,
       structured_title: editedTitle.trim(),
       structured_question: editedQuestion.trim(),
       subject: editedSubject || null,
       topic: editedTopic || null,
       subtopic: analysis?.subtopic || null,
       context_notes: analysis?.context_notes || null,
-      detected_language: analysis?.detected_language || "en",
-      confirmed_by_student: true,
+      original_language: analysis?.detected_language || "en",
       is_anonymous: isAnonymous,
     };
 
     try {
-      const res = await previewTeacherReady(doubtPayload);
-      onConfirmReady(res.doubt);
+      const res = await createDoubt(doubtPayload);
+      const teacherReady: TeacherReadyDoubt = {
+        original_text: res.doubt.original_transcript,
+        structured_title: res.doubt.structured_title,
+        structured_question: res.doubt.structured_question,
+        subject: res.doubt.subject,
+        topic: res.doubt.topic,
+        subtopic: res.doubt.subtopic,
+        context_notes: res.doubt.context_notes,
+        detected_language: res.doubt.original_language,
+        confirmed_by_student: true,
+        is_anonymous: res.doubt.is_anonymous,
+      };
+      onConfirmReady(teacherReady);
       onNotify(
-        "Teacher-ready question confirmed",
-        "Your structured doubt is ready for submission to your teacher.",
+        "Doubt submitted",
+        "Your doubt has been sent to the teacher.",
         "success"
       );
     } catch (err) {
       onNotify(
-        "Preview failed",
-        err instanceof Error ? err.message : "Could not validate doubt preview.",
+        "Submission failed",
+        err instanceof Error ? err.message : "Unable to submit doubt.",
         "error"
       );
     } finally {
@@ -485,7 +524,30 @@ export function DoubtWorkbench({
 
             {/* Submission options & Confirmation */}
             <div className="rounded-xl border border-border bg-subtle/40 p-3.5 space-y-3">
-              {/* Anonymity toggle */}
+              {/* Classroom selector */}
+              <div className="mt-2 space-y-1.5">
+                {classrooms.length > 0 ? (
+                  <Select
+                    label="Classroom"
+                    value={selectedClassroom}
+                    onChange={(e) => setSelectedClassroom(e.target.value)}
+                  >
+                    <option value="" disabled>Select classroom</option>
+                    {classrooms.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (
+                  <div className="rounded-xl border border-status-warning/40 bg-status-warning/10 p-3 text-xs text-ink">
+                    <p className="font-semibold text-status-warning">No classrooms joined yet</p>
+                    <p className="mt-0.5 text-ink-muted">
+                      You must join or be enrolled in a classroom from the dashboard before submitting a doubt to a teacher.
+                    </p>
+                  </div>
+                )}
+              </div>
               <div className="flex items-center gap-2">
                 <input
                   id="workbench-anonymous"
@@ -531,7 +593,7 @@ export function DoubtWorkbench({
                 variant="primary"
                 onClick={handleConfirmAndSave}
                 loading={submitting}
-                disabled={!confirmed || !editedTitle.trim() || !editedQuestion.trim()}
+                disabled={!confirmed || !selectedClassroom || !editedTitle.trim() || !editedQuestion.trim() || classrooms.length === 0}
                 leftIcon={<CheckCircle2 className="h-4 w-4" />}
               >
                 Confirm &amp; Ready for Teacher

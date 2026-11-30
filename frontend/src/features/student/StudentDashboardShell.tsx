@@ -8,6 +8,7 @@ import {
   Inbox,
   MessageSquare,
   Plus,
+  RefreshCw,
   Sparkles,
 } from "lucide-react";
 import {
@@ -27,9 +28,12 @@ import {
   type LocalDraftPreview,
 } from "../../components/voice/VoiceCaptureShell";
 import {
+  getDoubt,
   joinClassroom,
   listClassrooms,
+  listDoubts,
   type ClassroomItem,
+  type DoubtItem,
 } from "../../lib/api";
 
 const STATUS_TONE = {
@@ -64,10 +68,106 @@ export function StudentDashboardShell({
   const [inspectingDoubt, setInspectingDoubt] = useState<DemoDoubtItem | null>(
     null
   );
+  const [inspectingDetail, setInspectingDetail] = useState<DoubtItem | null>(null);
+  const [inspectingLoading, setInspectingLoading] = useState(false);
+  const [inspectingError, setInspectingError] = useState<string | null>(null);
 
   const [liveClassrooms, setLiveClassrooms] = useState<ClassroomItem[]>([]);
+  const [liveDoubts, setLiveDoubts] = useState<DemoDoubtItem[]>([]);
+  const [liveDoubtsLoading, setLiveDoubtsLoading] = useState(false);
+  const [liveDoubtsError, setLiveDoubtsError] = useState<string | null>(null);
+  const [isLiveMode, setIsLiveMode] = useState(false);
   const [joinCode, setJoinCode] = useState("");
   const [joining, setJoining] = useState(false);
+
+  const formatRelativeTime = (isoString: string): string => {
+    try {
+      const date = new Date(isoString);
+      const now = new Date();
+      const diffMs = now.getTime() - date.getTime();
+      const diffMins = Math.floor(diffMs / 60000);
+      if (diffMins < 1) return "Just now";
+      if (diffMins < 60) return `${diffMins}m ago`;
+      const diffHours = Math.floor(diffMins / 60);
+      if (diffHours < 24) return `${diffHours}h ago`;
+      const diffDays = Math.floor(diffHours / 24);
+      return `${diffDays}d ago`;
+    } catch {
+      return "Recent";
+    }
+  };
+
+  const mapBackendDoubtToDemoDoubt = (d: DoubtItem): DemoDoubtItem => {
+    let mappedStatus: DemoDoubtItem["status"] = "Submitted";
+    if (d.status === "ANSWERED") mappedStatus = "Answered";
+    else if (d.status === "RESOLVED") mappedStatus = "Resolved";
+    else if (d.status === "OPEN") mappedStatus = "Pending Teacher";
+    else if (d.status === "SUBMITTED") mappedStatus = "Submitted";
+
+    let mappedPriority: DemoDoubtItem["priority"] = "Normal";
+    if (d.priority === "URGENT" || d.priority === "HIGH") mappedPriority = "Urgent";
+
+    const lastReply = d.replies && d.replies.length > 0 ? d.replies[d.replies.length - 1].message : undefined;
+
+    return {
+      id: d.id,
+      classroomId: d.classroom_id,
+      subject: d.subject || "General",
+      topic: d.topic,
+      originalTranscript: d.original_transcript,
+      languageLabel: d.original_language.toUpperCase(),
+      translation: null,
+      structuredQuestion: d.structured_question || d.structured_title,
+      anonymous: d.is_anonymous,
+      studentDisplayName: d.is_anonymous ? "You (Anonymous)" : d.student_name,
+      priority: mappedPriority,
+      status: mappedStatus,
+      createdAtLabel: formatRelativeTime(d.created_at),
+      teacherResponsePreview: lastReply,
+    };
+  };
+
+  const loadDoubts = async () => {
+    setLiveDoubtsLoading(true);
+    setLiveDoubtsError(null);
+    try {
+      const res = await listDoubts();
+      if (res && Array.isArray(res.doubts) && res.doubts.length > 0) {
+        const mapped = res.doubts.map(mapBackendDoubtToDemoDoubt);
+        setLiveDoubts(mapped);
+        setIsLiveMode(true);
+      } else {
+        setLiveDoubts([]);
+        setIsLiveMode(false);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to load your doubts";
+      setLiveDoubtsError(msg);
+    } finally {
+      setLiveDoubtsLoading(false);
+    }
+  };
+
+  const handleOpenDoubtDetails = async (doubt: DemoDoubtItem) => {
+    setInspectingDoubt(doubt);
+    setInspectingDetail(null);
+    setInspectingError(null);
+
+    // If it's a live database doubt, fetch full thread
+    if (isLiveMode && liveDoubts.some((d) => d.id === doubt.id)) {
+      setInspectingLoading(true);
+      try {
+        const res = await getDoubt(doubt.id);
+        if (res && res.doubt) {
+          setInspectingDetail(res.doubt);
+        }
+      } catch (err) {
+        setInspectingError(err instanceof Error ? err.message : "Failed to load doubt thread");
+      } finally {
+        setInspectingLoading(false);
+      }
+    }
+  };
 
   const loadClassrooms = async () => {
     try {
@@ -80,6 +180,7 @@ export function StudentDashboardShell({
 
   useEffect(() => {
     void loadClassrooms();
+    void loadDoubts();
   }, []);
 
   const handleJoinClassroom = async (e: FormEvent) => {
@@ -109,8 +210,9 @@ export function StudentDashboardShell({
 
   const allDoubts = useMemo(() => {
     if (previewMode === "empty") return localDrafts;
+    if (isLiveMode && liveDoubts.length > 0) return [...localDrafts, ...liveDoubts];
     return [...localDrafts, ...DEMO_STUDENT_DOUBTS];
-  }, [localDrafts, previewMode]);
+  }, [localDrafts, previewMode, isLiveMode, liveDoubts]);
 
   const filteredDoubts = useMemo(() => {
     return allDoubts.filter((d) => {
@@ -121,7 +223,7 @@ export function StudentDashboardShell({
         return false;
       }
       if (doubtFilter === "pending") {
-        return d.status === "Pending Teacher" || d.status === "Answered" || d.status === "Draft";
+        return d.status === "Pending Teacher" || d.status === "Answered" || d.status === "Draft" || d.status === "Submitted";
       }
       if (doubtFilter === "resolved") {
         return d.status === "Resolved";
@@ -168,29 +270,45 @@ export function StudentDashboardShell({
             <h1 className="text-xl font-bold tracking-tight text-ink sm:text-2xl">
               Student Workspace
             </h1>
-            <Badge tone="brand">Demo Preview Data</Badge>
+            {isLiveMode ? (
+              <Badge tone="success">Live Database Doubts ({liveDoubts.length})</Badge>
+            ) : (
+              <Badge tone="brand">Demo Preview Data</Badge>
+            )}
           </div>
           <p className="mt-0.5 text-xs text-ink-muted sm:text-sm">
             Active class: <strong className="text-ink">{activeClassroom.name}</strong> ({activeClassroom.teacherName})
           </p>
         </div>
 
-        {/* Preview State Inspector (Demo vs Empty vs Loading) */}
-        <div className="inline-flex self-start rounded-xl border border-border bg-subtle p-1 text-xs">
-          {(["demo", "empty", "loading"] as const).map((state) => (
-            <button
-              key={state}
-              type="button"
-              onClick={() => setPreviewMode(state)}
-              className={`rounded-lg px-2.5 py-1 font-medium capitalize transition-colors ${
-                previewMode === state
-                  ? "bg-surface text-ink shadow-sm"
-                  : "text-ink-muted hover:text-ink"
-              }`}
-            >
-              {state === "demo" ? "Demo Data" : state}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void loadDoubts()}
+            loading={liveDoubtsLoading}
+            leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+          >
+            Refresh Doubts
+          </Button>
+
+          {/* Preview State Inspector (Demo vs Empty vs Loading) */}
+          <div className="inline-flex self-start rounded-xl border border-border bg-subtle p-1 text-xs">
+            {(["demo", "empty", "loading"] as const).map((state) => (
+              <button
+                key={state}
+                type="button"
+                onClick={() => setPreviewMode(state)}
+                className={`rounded-lg px-2.5 py-1 font-medium capitalize transition-colors ${
+                  previewMode === state
+                    ? "bg-surface text-ink shadow-sm"
+                    : "text-ink-muted hover:text-ink"
+                }`}
+              >
+                {state === "demo" ? (isLiveMode ? "Live / Demo" : "Demo Data") : state}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -284,7 +402,16 @@ export function StudentDashboardShell({
             </div>
           </div>
 
-          {previewMode === "loading" ? (
+          {liveDoubtsError && (
+            <div className="rounded-xl border border-status-danger/30 bg-status-danger/10 p-3.5 text-xs text-status-danger flex items-center justify-between">
+              <span>Failed to fetch doubts: {liveDoubtsError}</span>
+              <Button size="sm" variant="outline" onClick={() => void loadDoubts()}>
+                Retry
+              </Button>
+            </div>
+          )}
+
+          {previewMode === "loading" || liveDoubtsLoading ? (
             <div className="space-y-3">
               <CardSkeleton />
               <CardSkeleton />
@@ -339,9 +466,9 @@ export function StudentDashboardShell({
                   {doubt.teacherResponsePreview && (
                     <div className="mt-3 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3 text-xs leading-relaxed text-ink">
                       <span className="font-semibold text-status-success">
-                        Teacher Reply Preview:{" "}
+                        Teacher Response:{" "}
                       </span>
-                      {doubt.teacherResponsePreview}
+                      <p className="mt-1 whitespace-pre-wrap">{doubt.teacherResponsePreview}</p>
                     </div>
                   )}
 
@@ -349,7 +476,7 @@ export function StudentDashboardShell({
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => setInspectingDoubt(doubt)}
+                      onClick={() => void handleOpenDoubtDetails(doubt)}
                     >
                       Inspect Details
                     </Button>
@@ -531,25 +658,40 @@ export function StudentDashboardShell({
 
       <Modal
         open={inspectingDoubt !== null}
-        onClose={() => setInspectingDoubt(null)}
-        title="Doubt Thread Preview"
-        subtitle={inspectingDoubt ? `${inspectingDoubt.subject} • ${inspectingDoubt.languageLabel}` : ""}
+        onClose={() => {
+          setInspectingDoubt(null);
+          setInspectingDetail(null);
+        }}
+        title="Doubt Thread Details"
+        subtitle={
+          inspectingDoubt
+            ? `${inspectingDoubt.subject} • Status: ${inspectingDoubt.status}`
+            : ""
+        }
         footer={
-          <Button variant="primary" onClick={() => setInspectingDoubt(null)}>
+          <Button
+            variant="primary"
+            onClick={() => {
+              setInspectingDoubt(null);
+              setInspectingDetail(null);
+            }}
+          >
             Close
           </Button>
         }
       >
         {inspectingDoubt && (
-          <div className="space-y-3 text-sm">
+          <div className="space-y-4 text-sm">
+            {/* Original transcript */}
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
-                Original Transcript
+                Original Transcript ({inspectingDoubt.languageLabel})
               </p>
               <p className="mt-1 rounded-xl bg-subtle p-3 text-ink">
                 {inspectingDoubt.originalTranscript}
               </p>
             </div>
+
             {inspectingDoubt.translation && (
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
@@ -560,17 +702,73 @@ export function StudentDashboardShell({
                 </p>
               </div>
             )}
+
+            {/* Teacher-Ready Question */}
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
                 Teacher-Ready Question
               </p>
-              <p className="mt-1 rounded-xl border border-brand/20 bg-brand-soft/50 p-3 text-ink">
+              <p className="mt-1 rounded-xl border border-brand/20 bg-brand-soft/50 p-3 text-ink font-medium">
                 {inspectingDoubt.structuredQuestion}
               </p>
             </div>
-            <p className="text-xs text-ink-muted">
-              Voice &amp; text follow-ups and confirmation of resolution unlock in Stage 8.
-            </p>
+
+            {/* Teacher Replies Thread Section */}
+            <div className="border-t border-border pt-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-ink mb-2">
+                Teacher Responses &amp; Updates
+              </p>
+
+              {inspectingLoading ? (
+                <div className="py-4 text-center text-xs text-ink-muted">
+                  Loading discussion thread...
+                </div>
+              ) : inspectingError ? (
+                <div className="rounded-xl border border-status-danger/30 bg-status-danger/10 p-3 text-xs text-status-danger">
+                  {inspectingError}
+                </div>
+              ) : inspectingDetail && inspectingDetail.replies && inspectingDetail.replies.length > 0 ? (
+                <div className="space-y-3">
+                  {inspectingDetail.replies.map((rep) => (
+                    <div
+                      key={rep.id}
+                      className={`rounded-xl p-3.5 border ${
+                        rep.author_role === "teacher"
+                          ? "border-emerald-500/30 bg-emerald-500/10"
+                          : "border-brand/30 bg-brand-soft/20"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <span className="font-semibold text-xs text-ink flex items-center gap-1.5">
+                          {rep.author_role === "teacher" ? "👨‍🏫 Teacher" : "🎓 " + rep.author_name}
+                        </span>
+                        <span className="text-[11px] text-ink-muted">
+                          {formatRelativeTime(rep.created_at)}
+                        </span>
+                      </div>
+                      <p className="text-sm text-ink whitespace-pre-wrap leading-relaxed">
+                        {rep.message}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              ) : inspectingDoubt.teacherResponsePreview ? (
+                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="font-semibold text-xs text-ink">
+                      👨‍🏫 Teacher
+                    </span>
+                  </div>
+                  <p className="text-sm text-ink whitespace-pre-wrap leading-relaxed">
+                    {inspectingDoubt.teacherResponsePreview}
+                  </p>
+                </div>
+              ) : (
+                <div className="rounded-xl bg-subtle p-4 text-center text-xs text-ink-muted">
+                  Awaiting teacher response. Once your teacher reviews and answers this doubt, their reply will appear here.
+                </div>
+              )}
+            </div>
           </div>
         )}
       </Modal>

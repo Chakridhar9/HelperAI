@@ -9,6 +9,7 @@ import {
   Filter,
   Inbox,
   Plus,
+  RefreshCw,
   Send,
   Sparkles,
   User,
@@ -29,7 +30,10 @@ import {
   addClassroomSubject,
   createClassroom,
   listClassrooms,
+  listDoubts,
+  postDoubtReply,
   type ClassroomItem,
+  type DoubtItem,
 } from "../../lib/api";
 
 const PRIORITY_TONE = {
@@ -54,6 +58,10 @@ export function TeacherDashboardShell({
   onNotify: (title: string, description: string, tone?: "info" | "success" | "warning" | "error") => void;
 }) {
   const [doubts, setDoubts] = useState<DemoDoubtItem[]>(DEMO_STUDENT_DOUBTS);
+  const [liveDoubts, setLiveDoubts] = useState<DemoDoubtItem[]>([]);
+  const [doubtsLoading, setDoubtsLoading] = useState(false);
+  const [doubtsError, setDoubtsError] = useState<string | null>(null);
+  const [isLiveMode, setIsLiveMode] = useState(false);
   const [statusFilter, setStatusFilter] = useState<
     "all" | "Pending Teacher" | "Answered" | "Resolved"
   >("all");
@@ -69,12 +77,85 @@ export function TeacherDashboardShell({
     DEMO_STUDENT_DOUBTS[0].id
   );
   const [replyDraft, setReplyDraft] = useState("");
+  const [submittingReply, setSubmittingReply] = useState(false);
 
   const [liveClassrooms, setLiveClassrooms] = useState<ClassroomItem[]>([]);
   const [newClassName, setNewClassName] = useState("");
   const [newClassDesc, setNewClassDesc] = useState("");
   const [creatingClass, setCreatingClass] = useState(false);
   const [subjectInputs, setSubjectInputs] = useState<Record<string, string>>({});
+
+  const formatRelativeTime = (isoString: string): string => {
+    try {
+      const date = new Date(isoString);
+      const now = new Date();
+      const diffMs = now.getTime() - date.getTime();
+      const diffMins = Math.floor(diffMs / 60000);
+      if (diffMins < 1) return "Just now";
+      if (diffMins < 60) return `${diffMins}m ago`;
+      const diffHours = Math.floor(diffMins / 60);
+      if (diffHours < 24) return `${diffHours}h ago`;
+      const diffDays = Math.floor(diffHours / 24);
+      return `${diffDays}d ago`;
+    } catch {
+      return "Recent";
+    }
+  };
+
+  const mapBackendDoubtToDemoDoubt = (d: DoubtItem): DemoDoubtItem => {
+    let mappedStatus: DemoDoubtItem["status"] = "Pending Teacher";
+    if (d.status === "ANSWERED") mappedStatus = "Answered";
+    else if (d.status === "RESOLVED") mappedStatus = "Resolved";
+    else if (d.status === "SUBMITTED" || d.status === "OPEN") mappedStatus = "Pending Teacher";
+
+    let mappedPriority: DemoDoubtItem["priority"] = "Normal";
+    if (d.priority === "URGENT" || d.priority === "HIGH") mappedPriority = "Urgent";
+
+    const lastReply = d.replies && d.replies.length > 0 ? d.replies[d.replies.length - 1].message : undefined;
+
+    return {
+      id: d.id,
+      classroomId: d.classroom_id,
+      subject: d.subject || "General",
+      topic: d.topic,
+      originalTranscript: d.original_transcript,
+      languageLabel: d.original_language.toUpperCase(),
+      translation: null,
+      structuredQuestion: d.structured_question || d.structured_title,
+      anonymous: d.is_anonymous,
+      studentDisplayName: d.is_anonymous ? "Anonymous Student" : d.student_name,
+      priority: mappedPriority,
+      status: mappedStatus,
+      createdAtLabel: formatRelativeTime(d.created_at),
+      teacherResponsePreview: lastReply,
+    };
+  };
+
+  const loadDoubts = async () => {
+    setDoubtsLoading(true);
+    setDoubtsError(null);
+    try {
+      const res = await listDoubts();
+      if (res && Array.isArray(res.doubts) && res.doubts.length > 0) {
+        const mapped = res.doubts.map(mapBackendDoubtToDemoDoubt);
+        setLiveDoubts(mapped);
+        setIsLiveMode(true);
+        setSelectedDoubtId((prev) => {
+          if (mapped.some((item) => item.id === prev)) return prev;
+          return mapped[0].id;
+        });
+      } else {
+        setLiveDoubts([]);
+        setIsLiveMode(false);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to load live doubts";
+      setDoubtsError(msg);
+      // Keep existing doubts intact
+    } finally {
+      setDoubtsLoading(false);
+    }
+  };
 
   const loadClassrooms = async () => {
     try {
@@ -87,6 +168,7 @@ export function TeacherDashboardShell({
 
   useEffect(() => {
     void loadClassrooms();
+    void loadDoubts();
   }, []);
 
   const handleCreateClassroom = async (e: FormEvent) => {
@@ -140,9 +222,15 @@ export function TeacherDashboardShell({
     []
   );
 
+  const effectiveDoubts = useMemo(() => {
+    if (previewState === "empty") return [];
+    if (isLiveMode && liveDoubts.length > 0) return liveDoubts;
+    return doubts;
+  }, [previewState, isLiveMode, liveDoubts, doubts]);
+
   const visibleDoubts = useMemo(() => {
     if (previewState === "empty") return [];
-    return doubts.filter((d) => {
+    return effectiveDoubts.filter((d) => {
       if (statusFilter !== "all" && d.status !== statusFilter) return false;
       if (subjectFilter !== "All Subjects" && d.subject !== subjectFilter) {
         return false;
@@ -157,13 +245,13 @@ export function TeacherDashboardShell({
       }
       return true;
     });
-  }, [doubts, previewState, priorityFilter, searchQuery, statusFilter, subjectFilter]);
+  }, [effectiveDoubts, previewState, priorityFilter, searchQuery, statusFilter, subjectFilter]);
 
   const activeDoubt =
     visibleDoubts.find((d) => d.id === selectedDoubtId) || visibleDoubts[0] || null;
 
-  const pendingCount = doubts.filter((d) => d.status === "Pending Teacher").length;
-  const answeredCount = doubts.filter(
+  const pendingCount = effectiveDoubts.filter((d) => d.status === "Pending Teacher").length;
+  const answeredCount = effectiveDoubts.filter(
     (d) => d.status === "Answered" || d.status === "Resolved"
   ).length;
 
@@ -185,27 +273,53 @@ export function TeacherDashboardShell({
     );
   };
 
-  const handlePreviewApproveReply = () => {
+  const handlePreviewApproveReply = async () => {
     if (!activeDoubt) return;
-    if (!replyDraft.trim()) {
+    const text = replyDraft.trim();
+    if (!text) {
       onNotify("Empty response", "Write or edit a teacher reply before approving.", "warning");
       return;
     }
+
+    if (isLiveMode && liveDoubts.some((d) => d.id === activeDoubt.id)) {
+      setSubmittingReply(true);
+      try {
+        const res = await postDoubtReply(activeDoubt.id, text);
+        setReplyDraft("");
+        await loadDoubts();
+        onNotify(
+          "Teacher Response Sent",
+          `Response saved to database. Doubt status updated to ${res.updated_status}.`,
+          "success"
+        );
+      } catch (err) {
+        onNotify(
+          "Failed to send response",
+          err instanceof Error ? err.message : "Error sending teacher response.",
+          "error"
+        );
+      } finally {
+        setSubmittingReply(false);
+      }
+      return;
+    }
+
+    // Fallback for static mock sample doubts
     setDoubts((prev) =>
       prev.map((item) =>
         item.id === activeDoubt.id
           ? {
               ...item,
               status: "Answered",
-              teacherResponsePreview: replyDraft.trim(),
+              teacherResponsePreview: text,
             }
           : item
       )
     );
     setReplyDraft("");
     onNotify(
-      "Reply preview updated",
-      "Updated in local Stage 2 view. Real-time persistence & student alerts activate in Stage 7.",
+      "Sample reply updated",
+      "Demo sample doubt updated in preview mode.",
       "success"
     );
   };
@@ -228,28 +342,44 @@ export function TeacherDashboardShell({
             <h1 className="text-xl font-bold tracking-tight text-ink sm:text-2xl">
               Teacher Operations Console
             </h1>
-            <Badge tone="brand">Demo Preview Data</Badge>
+            {isLiveMode ? (
+              <Badge tone="success">Live Database Doubts ({liveDoubts.length})</Badge>
+            ) : (
+              <Badge tone="brand">Demo Preview Data</Badge>
+            )}
           </div>
           <p className="mt-0.5 text-xs text-ink-muted sm:text-sm">
             Review structured student doubts, inspect original speech context, and approve teacher responses.
           </p>
         </div>
 
-        <div className="inline-flex self-start rounded-xl border border-border bg-subtle p-1 text-xs">
-          {(["demo", "empty", "loading"] as const).map((state) => (
-            <button
-              key={state}
-              type="button"
-              onClick={() => setPreviewState(state)}
-              className={`rounded-lg px-2.5 py-1 font-medium capitalize transition-colors ${
-                previewState === state
-                  ? "bg-surface text-ink shadow-sm"
-                  : "text-ink-muted hover:text-ink"
-              }`}
-            >
-              {state === "demo" ? "Demo Data" : state}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void loadDoubts()}
+            loading={doubtsLoading}
+            leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+          >
+            Refresh Queue
+          </Button>
+
+          <div className="inline-flex self-start rounded-xl border border-border bg-subtle p-1 text-xs">
+            {(["demo", "empty", "loading"] as const).map((state) => (
+              <button
+                key={state}
+                type="button"
+                onClick={() => setPreviewState(state)}
+                className={`rounded-lg px-2.5 py-1 font-medium capitalize transition-colors ${
+                  previewState === state
+                    ? "bg-surface text-ink shadow-sm"
+                    : "text-ink-muted hover:text-ink"
+                }`}
+              >
+                {state === "demo" ? (isLiveMode ? "Live / Demo" : "Demo Data") : state}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -342,7 +472,16 @@ export function TeacherDashboardShell({
             </div>
           </Card>
 
-          {previewState === "loading" ? (
+          {doubtsError && (
+            <div className="rounded-xl border border-status-danger/30 bg-status-danger/10 p-3.5 text-xs text-status-danger flex items-center justify-between">
+              <span>Failed to fetch live doubts: {doubtsError}</span>
+              <Button size="sm" variant="outline" onClick={() => void loadDoubts()}>
+                Retry
+              </Button>
+            </div>
+          )}
+
+          {previewState === "loading" || doubtsLoading ? (
             <div className="grid gap-4 lg:grid-cols-12">
               <div className="space-y-3 lg:col-span-5">
                 <CardSkeleton />
@@ -491,15 +630,15 @@ export function TeacherDashboardShell({
                   {activeDoubt.teacherResponsePreview && (
                     <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-3.5 text-xs sm:text-sm">
                       <p className="font-semibold text-status-success">
-                        Approved Teacher Response (Preview)
+                        Approved Teacher Response
                       </p>
-                      <p className="mt-1 text-ink">
+                      <p className="mt-1 text-ink whitespace-pre-wrap">
                         {activeDoubt.teacherResponsePreview}
                       </p>
                     </div>
                   )}
 
-                  {/* Teacher Answer Interface Shell */}
+                  {/* Teacher Answer Interface */}
                   <div className="space-y-3 border-t border-border pt-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-ink">
@@ -520,7 +659,7 @@ export function TeacherDashboardShell({
                       placeholder="Write your explanation or insert and edit an AI suggestion. AI drafts are never sent automatically."
                       value={replyDraft}
                       onChange={(e) => setReplyDraft(e.target.value)}
-                      hint="Stage 2 local preview — real student delivery and follow-ups activate in Stages 7–8."
+                      hint={isLiveMode ? "Submitting stores your response in the database and marks the doubt as Answered." : "Sample preview mode."}
                     />
 
                     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -532,9 +671,11 @@ export function TeacherDashboardShell({
                         variant="primary"
                         size="md"
                         onClick={handlePreviewApproveReply}
+                        loading={submittingReply}
+                        disabled={submittingReply || !replyDraft.trim()}
                       >
                         <Send className="h-4 w-4" />
-                        Approve &amp; Preview Reply
+                        Approve &amp; Send Reply
                       </Button>
                     </div>
                   </div>

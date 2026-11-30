@@ -449,3 +449,132 @@ export function previewTeacherReady(
 export function fetchLLMStatus(): Promise<LLMStatusResponse> {
   return apiRequest<LLMStatusResponse>("/doubt/status");
 }
+
+// ---------------------------------------------------------------------------
+// Stage 6: Doubts Workflow API (Submission, Thread, Lifecycle)
+// ---------------------------------------------------------------------------
+
+export type DoubtStatus = "SUBMITTED" | "OPEN" | "ANSWERED" | "RESOLVED";
+export type DoubtPriority = "LOW" | "NORMAL" | "HIGH" | "URGENT";
+
+export interface DoubtReplyItem {
+  id: string;
+  doubt_id: string;
+  author_id: string | null;
+  author_name: string;
+  author_role: "student" | "teacher";
+  message: string;
+  created_at: string;
+  updated_at: string | null;
+}
+
+export interface DoubtItem {
+  id: string;
+  student_id: string | null;
+  student_name: string;
+  classroom_id: string;
+  classroom_name: string;
+  subject: string | null;
+  original_transcript: string;
+  structured_title: string;
+  structured_question: string;
+  topic: string | null;
+  subtopic: string | null;
+  context_notes: string | null;
+  original_language: string;
+  is_anonymous: boolean;
+  priority: DoubtPriority;
+  status: DoubtStatus;
+  created_at: string;
+  updated_at: string;
+  answered_at: string | null;
+  resolved_at: string | null;
+  reply_count: number;
+  replies: DoubtReplyItem[];
+  is_mine: boolean;
+}
+
+export interface CreateDoubtPayload {
+  classroom_id: string;
+  subject?: string | null;
+  original_transcript: string;
+  structured_title: string;
+  structured_question: string;
+  topic?: string | null;
+  subtopic?: string | null;
+  context_notes?: string | null;
+  original_language?: string;
+  is_anonymous?: boolean;
+  priority?: string;
+  idempotency_key?: string;
+}
+
+export interface DoubtListResponse {
+  ok: boolean;
+  doubts: DoubtItem[];
+  total: number;
+}
+
+export interface DoubtDetailResponse {
+  ok: boolean;
+  doubt: DoubtItem;
+}
+
+export interface DoubtReplyResponse {
+  ok: boolean;
+  reply: DoubtReplyItem;
+  updated_status: DoubtStatus;
+}
+
+export function createDoubt(payload: CreateDoubtPayload): Promise<DoubtDetailResponse> {
+  return apiRequest<DoubtDetailResponse>("/doubts", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function listDoubts(params?: {
+  classroom_id?: string;
+  status?: string;
+  subject?: string;
+  priority?: string;
+  search?: string;
+  mine_only?: boolean;
+  limit?: number;
+  offset?: number;
+}): Promise<DoubtListResponse> {
+  const query = new URLSearchParams();
+  if (params?.classroom_id) query.set("classroom_id", params.classroom_id);
+  if (params?.status) query.set("status", params.status);
+  if (params?.subject && params.subject !== "All Subjects") query.set("subject", params.subject);
+  if (params?.priority) query.set("priority", params.priority);
+  if (params?.search) query.set("search", params.search);
+  if (params?.mine_only !== undefined) query.set("mine_only", String(params.mine_only));
+  if (params?.limit) query.set("limit", String(params.limit));
+  if (params?.offset) query.set("offset", String(params.offset));
+
+  const qs = query.toString();
+  return apiRequest<DoubtListResponse>(`/doubts${qs ? `?${qs}` : ""}`);
+}
+
+export function getDoubt(doubtId: string): Promise<DoubtDetailResponse> {
+  return apiRequest<DoubtDetailResponse>(`/doubts/${doubtId}`);
+}
+
+export function postDoubtReply(doubtId: string, message: string): Promise<DoubtReplyResponse> {
+  return apiRequest<DoubtReplyResponse>(`/doubts/${doubtId}/replies`, {
+    method: "POST",
+    body: JSON.stringify({ message }),
+  });
+}
+
+export function updateDoubtStatus(
+  doubtId: string,
+  status?: DoubtStatus,
+  priority?: DoubtPriority
+): Promise<DoubtDetailResponse> {
+  return apiRequest<DoubtDetailResponse>(`/doubts/${doubtId}/status`, {
+    method: "PATCH",
+    body: JSON.stringify({ status, priority }),
+  });
+}

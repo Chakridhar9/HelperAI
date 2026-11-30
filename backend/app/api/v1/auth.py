@@ -16,6 +16,7 @@ from app.core.security import (
     verify_password,
 )
 from app.db.session import get_db
+from app.models.classroom import Classroom, ClassroomMember, Subject
 from app.models.user import User
 from app.schemas.auth import (
     LoginRequest,
@@ -151,11 +152,106 @@ def get_me(
 
 
 # ---------------------------------------------------------------------------
-# Demo logins
+# Demo logins & Demo Classroom Setup
 # ---------------------------------------------------------------------------
 
 _DEMO_STUDENT_EMAIL = "demo-student@helperai.local"
 _DEMO_TEACHER_EMAIL = "demo-teacher@helperai.local"
+_DEMO_CLASSROOM_NAME = "CS201 — Data Structures & Algorithms"
+_DEMO_CLASSROOM_CODE = "DSA2026"
+_DEMO_SUBJECTS = ["Recursion", "Trees & Graphs", "Dynamic Programming"]
+
+
+def _ensure_demo_classroom_and_memberships(db: Session) -> None:
+    """Ensure Demo Teacher, Demo Student, demo classroom and membership exist idempotently."""
+    # Ensure Demo Teacher user
+    teacher = db.query(User).filter(User.email == _DEMO_TEACHER_EMAIL).first()
+    if teacher is None:
+        teacher = User(
+            id=str(uuid.uuid4()),
+            name="Demo Teacher",
+            email=_DEMO_TEACHER_EMAIL,
+            hashed_password=hash_password(secrets.token_urlsafe(16)),
+            role="teacher",
+            is_verified=True,
+            is_demo=True,
+            preferred_language="en",
+        )
+        db.add(teacher)
+        db.commit()
+        db.refresh(teacher)
+
+    # Ensure Demo Student user
+    student = db.query(User).filter(User.email == _DEMO_STUDENT_EMAIL).first()
+    if student is None:
+        student = User(
+            id=str(uuid.uuid4()),
+            name="Demo Student",
+            email=_DEMO_STUDENT_EMAIL,
+            hashed_password=hash_password(secrets.token_urlsafe(16)),
+            role="student",
+            is_verified=True,
+            is_demo=True,
+            preferred_language="en",
+        )
+        db.add(student)
+        db.commit()
+        db.refresh(student)
+
+    # Ensure Demo Classroom owned by Demo Teacher
+    classroom = (
+        db.query(Classroom)
+        .filter(Classroom.name == _DEMO_CLASSROOM_NAME, Classroom.teacher_id == teacher.id)
+        .first()
+    )
+    if classroom is None:
+        # Check if code is already used, if so generate a fresh one or fallback
+        code = _DEMO_CLASSROOM_CODE
+        if db.query(Classroom).filter(Classroom.code == code).first() is not None:
+            code = secrets.token_hex(3).upper()
+
+        classroom = Classroom(
+            id=str(uuid.uuid4()),
+            name=_DEMO_CLASSROOM_NAME,
+            description="Official demo classroom for HelperAI voice & doubt workflows.",
+            teacher_id=teacher.id,
+            code=code,
+        )
+        db.add(classroom)
+        db.commit()
+        db.refresh(classroom)
+
+    # Ensure default subjects exist for demo classroom
+    existing_subject_names = {s.name for s in classroom.subjects}
+    for subj_name in _DEMO_SUBJECTS:
+        if subj_name not in existing_subject_names:
+            db.add(
+                Subject(
+                    id=str(uuid.uuid4()),
+                    classroom_id=classroom.id,
+                    name=subj_name,
+                )
+            )
+
+    # Ensure Demo Student is enrolled in demo classroom
+    membership = (
+        db.query(ClassroomMember)
+        .filter(
+            ClassroomMember.classroom_id == classroom.id,
+            ClassroomMember.student_id == student.id,
+        )
+        .first()
+    )
+    if membership is None:
+        db.add(
+            ClassroomMember(
+                id=str(uuid.uuid4()),
+                student_id=student.id,
+                classroom_id=classroom.id,
+            )
+        )
+
+    db.commit()
 
 
 def _get_or_create_demo_user(
@@ -171,6 +267,8 @@ def _get_or_create_demo_user(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Demo mode is disabled.",
         )
+
+    _ensure_demo_classroom_and_memberships(db)
 
     user = db.query(User).filter(User.email == email).first()
     if user is None:
