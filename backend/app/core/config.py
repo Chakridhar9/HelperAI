@@ -76,6 +76,16 @@ class Settings(BaseSettings):
         """Enforce production JWT secret requirements and isolate dev secrets."""
         raw_secret = (self.jwt_secret_key or "").strip()
 
+        # Normalize PostgreSQL URL scheme for SQLAlchemy (handles postgres:// and postgresql://)
+        db_url = (self.database_url or "").strip()
+        if db_url.startswith("postgres://"):
+            # Railway and Heroku default to postgres://
+            # Map to postgresql+psycopg:// (or postgresql+psycopg2://)
+            self.database_url = db_url.replace("postgres://", "postgresql+psycopg://", 1)
+        elif db_url.startswith("postgresql://") and not db_url.startswith("postgresql+"):
+            # If standard postgresql:// without explicit driver, use postgresql+psycopg://
+            self.database_url = db_url.replace("postgresql://", "postgresql+psycopg://", 1)
+
         if self.app_env == "production":
             if not raw_secret or len(raw_secret) < 32:
                 raise ValueError(
