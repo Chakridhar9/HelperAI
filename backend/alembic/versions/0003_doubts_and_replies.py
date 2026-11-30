@@ -31,7 +31,7 @@ def upgrade() -> None:
         sa.Column("subtopic", sa.String(length=150), nullable=True),
         sa.Column("context_notes", sa.Text(), nullable=True),
         sa.Column("original_language", sa.String(length=20), nullable=False, server_default="en"),
-        sa.Column("is_anonymous", sa.Boolean(), nullable=False, server_default=sa.text("0")),
+        sa.Column("is_anonymous", sa.Boolean(), nullable=False, server_default=sa.text("false")),
         sa.Column("priority", sa.String(length=20), nullable=False, server_default="NORMAL"),
         sa.Column("status", sa.String(length=20), nullable=False, server_default="SUBMITTED"),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
