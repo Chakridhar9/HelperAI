@@ -145,8 +145,11 @@ export function StudentDashboardShell({
     };
   };
 
-  const loadDoubts = async () => {
-    setLiveDoubtsLoading(true);
+  const loadDoubts = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = options?.silent ?? false;
+    if (!silent) {
+      setLiveDoubtsLoading(true);
+    }
     setLiveDoubtsError(null);
     try {
       const res = await listDoubts();
@@ -159,12 +162,16 @@ export function StudentDashboardShell({
         setIsLiveMode(false);
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to load your doubts";
-      setLiveDoubtsError(msg);
+      if (!silent) {
+        const msg = err instanceof Error ? err.message : "Failed to load your doubts";
+        setLiveDoubtsError(msg);
+      }
     } finally {
-      setLiveDoubtsLoading(false);
+      if (!silent) {
+        setLiveDoubtsLoading(false);
+      }
     }
-  };
+  }, []);
 
   const handleOpenDoubtDetails = async (doubt: DemoDoubtItem) => {
     setInspectingDoubt(doubt);
@@ -274,11 +281,23 @@ export function StudentDashboardShell({
     }
   };
 
+  const realtimeClassroomId = useMemo(() => {
+    if (liveClassrooms.length === 0) return null;
+    if (liveClassrooms.some((c) => c.id === selectedClassroomId)) {
+      return selectedClassroomId;
+    }
+    return liveClassrooms[0].id;
+  }, [liveClassrooms, selectedClassroomId]);
+
+  const handlePollDoubts = useCallback(() => {
+    void loadDoubts({ silent: true });
+  }, [loadDoubts]);
+
   // Real-time WebSocket connection & event handling
   const handleRealtimeEvent = useCallback(
     (event: WebSocketEvent) => {
       if (event.type === "new_reply") {
-        void loadDoubts();
+        void loadDoubts({ silent: true });
         if (onNewNotification) onNewNotification();
         if (inspectingDoubt && inspectingDoubt.id === event.doubt_id) {
           void getDoubt(event.doubt_id).then((res) => {
@@ -293,7 +312,7 @@ export function StudentDashboardShell({
           );
         }
       } else if (event.type === "doubt_status_changed") {
-        void loadDoubts();
+        void loadDoubts({ silent: true });
         if (onNewNotification) onNewNotification();
         if (inspectingDoubt && inspectingDoubt.id === event.doubt_id) {
           void getDoubt(event.doubt_id).then((res) => {
@@ -302,13 +321,13 @@ export function StudentDashboardShell({
         }
       }
     },
-    [inspectingDoubt, onNotify, onNewNotification]
+    [inspectingDoubt, loadDoubts, onNotify, onNewNotification]
   );
 
   const { isConnected: wsConnected } = useClassroomRealtime({
-    classroomId: selectedClassroomId,
+    classroomId: realtimeClassroomId,
     onEvent: handleRealtimeEvent,
-    onPoll: loadDoubts,
+    onPoll: handlePollDoubts,
     pollingFallbackMs: 5000,
   });
 

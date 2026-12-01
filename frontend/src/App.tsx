@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, RefreshCw, Server } from "lucide-react";
 import {
   AppShell,
@@ -42,17 +42,24 @@ function AppContent() {
     document.documentElement.classList.toggle("dark", darkMode);
   }, [darkMode]);
 
-  const notify = (
-    title: string,
-    description?: string,
-    tone: ToastTone = "info"
-  ) => {
-    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    setToasts((prev) => [...prev.slice(-3), { id, title, description, tone }]);
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4200);
-  };
+  const notify = useCallback(
+    (
+      title: string,
+      description?: string,
+      tone: ToastTone = "info"
+    ) => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setToasts((prev) => [...prev.slice(-3), { id, title, description, tone }]);
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 4200);
+    },
+    []
+  );
+
+  const handleNewNotification = useCallback(() => {
+    setNotificationTrigger((n) => n + 1);
+  }, []);
 
   const loadHealth = async () => {
     setHealthLoading(true);
@@ -138,7 +145,7 @@ function AppContent() {
               onTabChange={setStudentTab}
               onNotify={notify}
               onRealtimeStatusChange={setIsRealtimeConnected}
-              onNewNotification={() => setNotificationTrigger((n) => n + 1)}
+              onNewNotification={handleNewNotification}
               inspectDoubtId={inspectDoubtId}
             />
           ) : (
@@ -146,7 +153,7 @@ function AppContent() {
               activeTab={teacherTab}
               onNotify={notify}
               onRealtimeStatusChange={setIsRealtimeConnected}
-              onNewNotification={() => setNotificationTrigger((n) => n + 1)}
+              onNewNotification={handleNewNotification}
               inspectDoubtId={inspectDoubtId}
             />
           )}

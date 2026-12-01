@@ -52,6 +52,21 @@ def forward_stream(source: socket.socket, destination: socket.socket) -> None:
 
 def start_port_bridge(listen_port: int, target_port: int) -> None:
     """Listen on listen_port and bridge all connections to target_port."""
+    def connect_with_retry() -> socket.socket:
+        deadline = time.monotonic() + 5.0
+        last_exc: Exception | None = None
+        while time.monotonic() < deadline:
+            target_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            try:
+                target_sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                target_sock.connect(("127.0.0.1", target_port))
+                return target_sock
+            except Exception as exc:
+                last_exc = exc
+                target_sock.close()
+                time.sleep(0.15)
+        raise last_exc or ConnectionRefusedError("Target port unavailable")
+
     def bridge_worker():
         try:
             server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -62,15 +77,15 @@ def start_port_bridge(listen_port: int, target_port: int) -> None:
             while True:
                 client_sock, _ = server.accept()
                 try:
-                    target_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                    target_sock.connect(("127.0.0.1", target_port))
+                    client_sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                    target_sock = connect_with_retry()
                     t = threading.Thread(
                         target=forward_stream,
                         args=(client_sock, target_sock),
                         daemon=True,
                     )
                     t.start()
-                except Exception as exc:
+                except Exception:
                     client_sock.close()
         except Exception as exc:
             print(f"[PortBridge] Notice: Could not bind port {listen_port} ({exc}).")
@@ -95,7 +110,13 @@ def main() -> None:
 
     import uvicorn
     print(f"Starting HelperAI Uvicorn server on 0.0.0.0:{target_port}...")
-    uvicorn.run("app.main:app", host="0.0.0.0", port=target_port, log_level="info")
+    uvicorn.run(
+        "app.main:app",
+        host="0.0.0.0",
+        port=target_port,
+        log_level="info",
+        timeout_keep_alive=65,
+    )
 
 
 if __name__ == "__main__":

@@ -140,8 +140,11 @@ export function TeacherDashboardShell({
     };
   };
 
-  const loadDoubts = async () => {
-    setDoubtsLoading(true);
+  const loadDoubts = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = options?.silent ?? false;
+    if (!silent) {
+      setDoubtsLoading(true);
+    }
     setDoubtsError(null);
     try {
       const res = await listDoubts();
@@ -158,13 +161,17 @@ export function TeacherDashboardShell({
         setIsLiveMode(false);
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to load live doubts";
-      setDoubtsError(msg);
+      if (!silent) {
+        const msg = err instanceof Error ? err.message : "Failed to load live doubts";
+        setDoubtsError(msg);
+      }
       // Keep existing doubts intact
     } finally {
-      setDoubtsLoading(false);
+      if (!silent) {
+        setDoubtsLoading(false);
+      }
     }
-  };
+  }, []);
 
   const loadClassrooms = async () => {
     try {
@@ -177,14 +184,18 @@ export function TeacherDashboardShell({
 
   const activeClassroomId = useMemo(() => {
     if (liveClassrooms.length > 0) return liveClassrooms[0].id;
-    return DEMO_CLASSROOMS[0].id;
+    return null;
   }, [liveClassrooms]);
+
+  const handlePollDoubts = useCallback(() => {
+    void loadDoubts({ silent: true });
+  }, [loadDoubts]);
 
   // Real-time WebSocket connection & event handling
   const handleRealtimeEvent = useCallback(
     (event: WebSocketEvent) => {
       if (event.type === "new_doubt") {
-        void loadDoubts();
+        void loadDoubts({ silent: true });
         if (onNewNotification) onNewNotification();
         onNotify(
           "New Student Doubt!",
@@ -192,17 +203,17 @@ export function TeacherDashboardShell({
           "info"
         );
       } else if (event.type === "new_reply" || event.type === "doubt_status_changed") {
-        void loadDoubts();
+        void loadDoubts({ silent: true });
         if (onNewNotification) onNewNotification();
       }
     },
-    [onNotify, onNewNotification]
+    [loadDoubts, onNotify, onNewNotification]
   );
 
   const { isConnected: wsConnected } = useClassroomRealtime({
     classroomId: activeClassroomId,
     onEvent: handleRealtimeEvent,
-    onPoll: loadDoubts,
+    onPoll: handlePollDoubts,
     pollingFallbackMs: 5000,
   });
 

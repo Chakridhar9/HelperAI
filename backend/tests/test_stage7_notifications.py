@@ -427,3 +427,25 @@ class TestStage7Notifications:
             headers={"Authorization": f"Bearer {teacher_token}"},
         ).json()["unread_count"]
         assert final_notifs > initial_notifs
+
+    def test_10_websocket_rejects_nonexistent_classroom_and_keeps_valid_session_stable(self, client_with_settings):
+        """Placeholder classroom IDs are rejected while live classroom sockets stay open across heartbeats."""
+        client, _ = client_with_settings()
+        _, teacher_token = _register_user(client, "teacher", "Prof. Stable WS")
+        _, student_token = _register_user(client, "student", "Stable WS Student")
+
+        classroom_id, code = _create_classroom(client, teacher_token, "CS711 Stable WS")
+        _join_classroom(client, student_token, code)
+
+        # Placeholder/non-existent classroom ID must be rejected cleanly
+        with pytest.raises(Exception):
+            with client.websocket_connect(f"/api/v1/ws/classrooms/cls-cs201?token={student_token}"):
+                pass
+
+        # Live classroom socket accepts and sustains repeated heartbeats without closing
+        with client.websocket_connect(f"/api/v1/ws/classrooms/{classroom_id}?token={student_token}") as ws:
+            hello = ws.receive_json()
+            assert hello["type"] == "connected"
+            for _ in range(3):
+                ws.send_text("ping")
+                assert ws.receive_json() == {"type": "pong"}
