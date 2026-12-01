@@ -1,0 +1,32 @@
+# Git & IDE
+.git/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Environment secrets & local DBs
+.env
+.env.*
+!.env.example
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+logs/
+
+# Python virtualenvs & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Frontend build artifacts & host node_modules
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo

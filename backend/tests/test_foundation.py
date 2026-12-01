@@ -121,3 +121,47 @@ def test_audio_validation_accepts_valid_wav_and_rejects_malformed() -> None:
     long_wav = _make_valid_wav(duration_seconds=3.0)
     with pytest.raises(AudioValidationError, match="exceeds maximum of 2s"):
         validate_audio_payload(long_wav, "audio/wav", max_duration_seconds=2)
+
+
+def test_spa_static_serving_and_api_precedence(tmp_path) -> None:
+    db_file = tmp_path / "test_spa.db"
+    static_dir = tmp_path / "static"
+    assets_dir = static_dir / "assets"
+    assets_dir.mkdir(parents=True)
+    (static_dir / "index.html").write_text("<!doctype html><html><body><div id='root'></div></body></html>", encoding="utf-8")
+    (assets_dir / "app.js").write_text("console.log('helperai');", encoding="utf-8")
+
+    settings = Settings(
+        app_env="test",
+        database_url=f"sqlite:///{db_file}",
+        _env_file=None,
+    )
+    app = create_app(settings_override=settings, static_dir_override=str(static_dir))
+    with TestClient(app) as client:
+        root_res = client.get("/")
+        assert root_res.status_code == 200
+        assert "text/html" in root_res.headers["content-type"]
+        assert "<div id='root'></div>" in root_res.text
+
+        student_res = client.get("/student")
+        assert student_res.status_code == 200
+        assert "<div id='root'></div>" in student_res.text
+
+        teacher_res = client.get("/teacher")
+        assert teacher_res.status_code == 200
+        assert "<div id='root'></div>" in teacher_res.text
+
+        asset_res = client.get("/assets/app.js")
+        assert asset_res.status_code == 200
+        assert "console.log('helperai');" in asset_res.text
+
+        health_res = client.get("/health")
+        assert health_res.status_code == 200
+        assert health_res.json()["status"] == "healthy"
+
+        api_health_res = client.get("/api/v1/health")
+        assert api_health_res.status_code == 200
+        assert api_health_res.json()["ok"] is True
+
+        missing_api_res = client.get("/api/v1/nonexistent")
+        assert missing_api_res.status_code == 404
